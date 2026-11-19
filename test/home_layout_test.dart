@@ -63,6 +63,7 @@ void main() {
     double textScale = 1,
     bool longValues = false,
     List<ParkingRecord>? records,
+    List<FamilyMember>? members,
     double bottomInset = 0,
     double topInset = 0,
   }) async {
@@ -143,6 +144,7 @@ void main() {
     await repository.initialize();
     final controller = AppController(repository);
     await controller.initialize();
+    if (members != null) controller.members = members;
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -159,6 +161,7 @@ void main() {
   }
 
   ParkingRecord parked({
+    String authorId = 'demo-me',
     String zone = 'C',
     String spot = '',
     DateTime? createdAt,
@@ -169,9 +172,21 @@ void main() {
     zone: zone,
     spot: spot,
     note: '',
-    createdBy: 'demo-me',
+    createdBy: authorId,
     createdAt: createdAt ?? recordedAt,
   );
+  testWidgets('family member named 나 is credited as the author', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      records: [parked(authorId: 'demo-family')],
+      members: const [FamilyMember(id: 'demo-family', name: '나', owner: false)],
+    );
+    expect(find.text('${formatDate(recordedAt)} · 나님 기록'), findsOneWidget);
+    expect(find.textContaining(' · 내 기록'), findsNothing);
+  });
+
   final header = find.byKey(const ValueKey('app-shell-header'));
   final body = find.byKey(const ValueKey('app-shell-scroll'));
 

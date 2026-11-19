@@ -674,6 +674,9 @@ class _AppShellState extends State<AppShell> {
     }
     final description = floorDescription(r.floor);
     final author = c.author(r.createdBy);
+    final attribution = r.createdBy == c.repository.userId && author == '나'
+        ? '내 기록'
+        : '$author님 기록';
     final floor = Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       constraints: const BoxConstraints(minWidth: 88),
@@ -771,7 +774,7 @@ class _AppShellState extends State<AppShell> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${formatDate(r.createdAt)} · ${author == '나' ? '내 기록' : '$author님 기록'}',
+                '${formatDate(r.createdAt)} · $attribution',
                 style: const TextStyle(fontSize: 13, color: Palette.muted),
               ),
             ),
