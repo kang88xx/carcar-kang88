@@ -97,7 +97,7 @@ void main() {
     await settle();
     await Future<void>.delayed(const Duration(seconds: 5));
     await settle();
-    expect(find.text('52번 자리'), findsOneWidget);
+    expect(find.text('52번'), findsOneWidget);
     expect((await NativeBridge.launcherIconState()).iconId, 'floor_b3');
 
     await tester.tap(find.text('우리 가족').last);

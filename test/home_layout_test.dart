@@ -522,9 +522,9 @@ void main() {
     final createdAt = DateTime.now().subtract(const Duration(minutes: 1));
     await showHome(tester, records: [parked(createdAt: createdAt)]);
     expect(find.text('마지막 주차 위치'), findsOneWidget);
-    expect(find.text('C 구역'), findsOneWidget);
+    expect(find.text('C구역'), findsOneWidget);
     expect(find.text('번호 미입력'), findsNothing);
-    expect(find.textContaining('번 자리'), findsNothing);
+    expect(find.textContaining(RegExp(r'^.+번$')), findsNothing);
     // The P mark stays in the tab bar only.
     expect(
       find.descendant(
@@ -533,13 +533,11 @@ void main() {
       ),
       findsNothing,
     );
-    final time = find.textContaining(' 기록 · ');
+    final time = find.textContaining(' · 내 기록');
     expect(
       tester.widget<Text>(time).data,
-      matches(RegExp(r'^나 기록 · (오늘|어제) \d\d:\d\d$')),
+      matches(RegExp(r'^(오늘|어제) \d\d:\d\d · 내 기록$')),
     );
-    expect(tester.widget<Text>(time).style!.fontSize, 14);
-    expect(tester.widget<Text>(time).style!.color, isNull);
     await tester.tap(find.text('주차 이력'));
     await tester.pumpAndSettle();
     expect(find.text('C구역'), findsOneWidget);
@@ -560,7 +558,14 @@ void main() {
         records: [parked(zone: 'A구역', spot: '24번')],
       );
       expect(find.text('A구역'), findsOneWidget);
-      expect(find.text('24번 자리'), findsOneWidget);
+      expect(find.text('24번'), findsOneWidget);
+      final floor = tester.getRect(
+        find.descendant(of: body, matching: find.text('B2')).first,
+      );
+      final zone = tester.getRect(find.text('A구역'));
+      final spot = tester.getRect(find.text('24번'));
+      expect(floor.right, lessThan(zone.left));
+      expect(zone.bottom, lessThanOrEqualTo(spot.top));
       expect(find.bySemanticsLabel('마지막 주차 위치 B2 · A구역 · 24번'), findsOneWidget);
       await tester.tap(find.text('주차 이력'));
       await tester.pumpAndSettle();
@@ -690,14 +695,14 @@ void main() {
           expect(tester.takeException(), isNull);
           // The zone already ends in '구역', so the unit is not added again.
           expect(find.text('$longZone 구역'), findsNothing);
-          for (final text in [longFloor, longZone, '$longSpot번 자리']) {
+          for (final text in [longFloor, longZone, '$longSpot번']) {
             final field = find.text(text).first;
             await tester.ensureVisible(field);
             await tester.pumpAndSettle();
             expect(field.hitTestable(), findsOneWidget);
             expect(tester.takeException(), isNull);
           }
-          final metadata = '$profileName 기록 · ${formatDate(recordedAt)}';
+          final metadata = '${formatDate(recordedAt)} · $profileName님 기록';
           for (final text in [note, metadata]) {
             await tester.ensureVisible(find.text(text));
             await tester.pumpAndSettle();

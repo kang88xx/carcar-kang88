@@ -642,22 +642,25 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _heroGroup() => Surface(
-    color: Palette.tint,
-    padding: const EdgeInsets.all(24),
-    radius: 28,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _locationCard(),
-        const SizedBox(height: 24),
-        BusyButton(
-          label: '주차 기록하기',
-          icon: Icons.add_rounded,
-          onPressed: _openParking,
+  Widget _heroGroup() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: Palette.line),
+          borderRadius: BorderRadius.circular(18),
         ),
-      ],
-    ),
+        child: _locationCard(),
+      ),
+      const SizedBox(height: 14),
+      BusyButton(
+        label: '주차 기록하기',
+        icon: Icons.add_rounded,
+        onPressed: _openParking,
+      ),
+    ],
   );
 
   Widget _locationCard() {
@@ -669,98 +672,110 @@ class _AppShellState extends State<AppShell> {
         description: '아래 버튼을 눌러 첫 위치를 남겨보세요.',
       );
     }
+    final description = floorDescription(r.floor);
+    final author = c.author(r.createdBy);
+    final floor = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      constraints: const BoxConstraints(minWidth: 88),
+      decoration: BoxDecoration(
+        color: Palette.tint,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            r.floor,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: description == null ? 36 : 46,
+              height: 1.14,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.5,
+              color: Palette.accentDeep,
+            ),
+          ),
+          if (description != null)
+            Text(
+              description,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 14, color: Palette.accentDeep),
+            ),
+        ],
+      ),
+    );
+    final details = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          zoneLabel(r.zone),
+          style: const TextStyle(
+            fontSize: 32,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+            letterSpacing: -1,
+          ),
+        ),
+        if (r.spot.isNotEmpty)
+          Text(
+            spotLabel(r.spot),
+            style: const TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
+          ),
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          '마지막 주차 위치',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        const Row(
+          children: [
+            Icon(Icons.location_on_outlined, size: 16, color: Palette.muted),
+            SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '마지막 주차 위치',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Palette.muted,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         Semantics(
           label: '마지막 주차 위치 ${r.position}',
           excludeSemantics: true,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final floorLabel = Text(
-                r.floor,
-                maxLines: r.floor.length <= 4 ? 1 : null,
-                style: TextStyle(
-                  fontSize: r.floor.length > 4 ? 36 : 80,
-                  fontWeight: FontWeight.w700,
-                  height: 1.1,
-                  letterSpacing: r.floor.length > 4 ? -.7 : -3,
-                ),
-              );
-              final floor = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (r.floor.length <= 4)
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: floorLabel,
-                    )
-                  else
-                    floorLabel,
-                  if (floorDescription(r.floor) case final label?) ...[
-                    const SizedBox(height: 10),
-                    Text(label, style: const TextStyle(fontSize: 13)),
-                  ],
-                ],
-              );
-              final zone = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    zoneLabel(r.zone, gap: ' '),
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -.7,
-                      height: 1.3,
-                    ),
-                  ),
-                  if (r.spot.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '${spotLabel(r.spot)} 자리',
-                      style: const TextStyle(fontSize: 15),
-                    ),
-                  ],
-                ],
-              );
-              final stacked =
-                  MediaQuery.textScalerOf(context).scale(16) > 22 ||
-                  r.floor.length > 4 ||
-                  r.zone.length > 4;
-              if (stacked) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [floor, const SizedBox(height: 22), zone],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(child: floor),
-                  const SizedBox(width: 20),
-                  Expanded(child: zone),
-                ],
-              );
-            },
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [floor, details],
           ),
         ),
         if (r.note.isNotEmpty) ...[
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
           Text(r.note, style: const TextStyle(fontSize: 14, height: 1.6)),
         ],
-        const SizedBox(height: 20),
-        Divider(color: Palette.ink.withValues(alpha: .12)),
         const SizedBox(height: 14),
-        Text(
-          '${c.author(r.createdBy)} 기록 · ${formatDate(r.createdAt)}',
-          style: const TextStyle(fontSize: 14),
+        const Divider(color: Palette.line, height: 1),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const Icon(Icons.history, size: 16, color: Palette.muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${formatDate(r.createdAt)} · ${author == '나' ? '내 기록' : '$author님 기록'}',
+                style: const TextStyle(fontSize: 13, color: Palette.muted),
+              ),
+            ),
+          ],
         ),
       ],
     );

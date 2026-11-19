@@ -86,8 +86,8 @@ void main() {
       await tester.ensureVisible(save);
       await tester.tap(save);
       await tester.pumpAndSettle();
-      expect(find.text('D 구역'), findsOneWidget);
-      expect(find.text('52번 자리'), findsOneWidget);
+      expect(find.text('D구역'), findsOneWidget);
+      expect(find.text('52번'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

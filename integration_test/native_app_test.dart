@@ -115,7 +115,7 @@ void main() {
     await tester.ensureVisible(save);
     await step('parking-save-tap', () => tester.tap(save));
     await settle();
-    expect(find.text('52번 자리'), findsOneWidget);
+    expect(find.text('52번'), findsOneWidget);
 
     binding.reportData!['savedPosition'] = 'B3 / D / 52';
     // Opening the form may scroll the home page. Capture the confirmed
@@ -125,7 +125,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await settle();
     expect(find.text('마지막 주차 위치').hitTestable(), findsOneWidget);
-    expect(find.text('52번 자리').hitTestable(), findsOneWidget);
+    expect(find.text('52번').hitTestable(), findsOneWidget);
     if (Platform.isAndroid) {
       await binding.convertFlutterSurfaceToImage();
       await tester.pump();
