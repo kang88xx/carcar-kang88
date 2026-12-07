@@ -116,6 +116,17 @@ class ParkingRecord {
   });
   final String id, vehicleId, floor, zone, spot, note, createdBy, locationLabel;
   final DateTime createdAt;
+  String? get floorForIcon {
+    if (locationLabel.isEmpty) return floor;
+    // A pillar/row code such as “기둥 B2” can look exactly like a floor.
+    final explicitCode = RegExp(
+      r'(?:기둥|열|번호|구역)\s*[:#-]?\s*[BF]\d{1,2}(?![A-Z0-9])|'
+      r'[BF]\d{1,2}\s*(?:기둥|번|열|구역)|[BF]\d{1,2}[-/]\d+',
+      caseSensitive: false,
+    );
+    return parseParkingText(locationLabel.replaceAll(explicitCode, ' ')).floor;
+  }
+
   String get position => locationLabel.isNotEmpty
       ? locationLabel
       : '$floor · ${zoneLabel(zone)}${spot.isEmpty ? '' : ' · ${spotLabel(spot)}'}';

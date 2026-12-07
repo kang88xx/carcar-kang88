@@ -17,7 +17,7 @@ class LauncherIconSetting extends StatefulWidget {
 class _LauncherIconSettingState extends State<LauncherIconSetting> {
   bool _busy = false;
   Future<void> _details() async {
-    final floor = widget.controller.latest?.floor;
+    final floor = widget.controller.latest?.floorForIcon;
     final supportedFloor = NativeBridge.iconForFloor(floor) != null;
     await showDialog<void>(
       context: context,
@@ -29,15 +29,18 @@ class _LauncherIconSettingState extends State<LauncherIconSetting> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Center(
-              child: PinMark(size: 76, floor: supportedFloor ? floor : null),
+              child: ParkingPillar(
+                size: 76,
+                location: supportedFloor ? floor : null,
+              ),
             ),
             const SizedBox(height: 20),
             const Text(
-              '주차 위치를 저장하면 앱 홈 상단의 핀이 바로 해당 층으로 바뀌고, 앱 아이콘도 같은 층으로 맞춰요. 지상 F1~F5, 지하 B1~B6을 표시해요.',
+              '주차 기둥 모양의 앱 아이콘에 저장한 층을 표시해요. 지상 F1~F5와 지하 B1~B6을 지원해요.',
             ),
             const SizedBox(height: 12),
             const Text(
-              '다른 가족이 남긴 위치는 앱을 다시 열 때 맞춰요. 지원 범위 밖의 층이나 기록이 없으면 기본 아이콘을 사용해요.',
+              '문구에서 층을 하나로 확인하기 어렵거나 지원 범위를 벗어나면 기둥에 P를 표시해요. 다른 가족이 남긴 위치는 앱을 다시 열 때 반영해요.',
             ),
             const SizedBox(height: 12),
             const Text(

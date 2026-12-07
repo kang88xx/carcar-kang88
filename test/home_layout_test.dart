@@ -402,7 +402,7 @@ void main() {
     await tester.tap(find.text('추가 방법 보기'));
     await tester.pumpAndSettle();
     expect(find.text('홈 화면에 주차 위치 두기'), findsOneWidget);
-    expect(find.text('iPhone'), findsOneWidget);
+    expect(find.text('iPhone·iPad'), findsOneWidget);
     expect(find.text('다른 가족의 새 기록은 앱을 열면 위젯에 보여요.'), findsOneWidget);
     for (final removed in ['Android', '위젯 설정으로 이동']) {
       expect(find.text(removed), findsNothing);

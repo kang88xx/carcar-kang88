@@ -4,7 +4,6 @@ import '../app/theme.dart';
 import '../core/app_controller.dart';
 import '../core/models.dart';
 import '../core/device_notifications.dart';
-import '../core/native_bridge.dart';
 import '../core/repository.dart';
 import '../core/widget_links.dart';
 import '../shared/components.dart';
@@ -145,13 +144,12 @@ class _AppShellState extends State<AppShell> {
         : name;
   }
 
-  /// Floor shown inside the brand pin: only floors that also have a launcher
-  /// icon, so the header never promises an icon the device cannot show.
-  String? get _markFloor {
-    final floor = c.latest?.floor;
-    return NativeBridge.iconForFloor(floor) == null
-        ? null
-        : floor!.trim().toUpperCase();
+  String? get _pillarLocation {
+    final record = c.latest;
+    if (record == null) return null;
+    return record.locationLabel.isNotEmpty
+        ? record.locationLabel
+        : record.floor;
   }
 
   /// Nothing has ever loaded for this session, so "no vehicle" is unknown, not
@@ -349,7 +347,7 @@ class _AppShellState extends State<AppShell> {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 12),
-            child: Brand(floor: _markFloor),
+            child: Brand(location: _pillarLocation),
           ),
           const SizedBox(height: 40),
           ...List.generate(
@@ -448,7 +446,7 @@ class _AppShellState extends State<AppShell> {
           Row(
             children: [
               if (!wide)
-                Expanded(child: Brand(floor: _markFloor))
+                Expanded(child: Brand(location: _pillarLocation))
               else
                 const Spacer(),
               ...controls,

@@ -1,20 +1,19 @@
 import 'package:flutter/material.dart';
 import '../app/theme.dart';
 
-/// App name beside the launcher pin. Pass the supported parked [floor] so the
-/// header mark follows the launcher icon (null shows the default car pin).
+/// App name beside the parking pillar used on the launcher.
 class Brand extends StatelessWidget {
-  const Brand({super.key, this.large = false, this.floor});
+  const Brand({super.key, this.large = false, this.location});
   final bool large;
-  final String? floor;
+  final String? location;
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      PinMark(size: large ? 52 : 36, floor: floor),
+      ParkingPillar(size: large ? 52 : 36, location: location),
       const SizedBox(width: 10),
       Text(
-        '차자리',
+        '주디',
         style: TextStyle(
           fontSize: large ? 28 : 21,
           fontWeight: FontWeight.w700,
@@ -26,104 +25,68 @@ class Brand extends StatelessWidget {
   );
 }
 
-/// The 차자리 pin mark used by the launcher icon, drawn in the app's own
-/// geometry (1024-unit design space). The pin holds the car by default and the
-/// parked floor label (F1–F5, B1–B6) otherwise, like the alternate launcher
-/// icons. The header shows the saved floor at once; the launcher icon follows
-/// under its own conditions (supported platform, active app, native success).
-class PinMark extends StatelessWidget {
-  const PinMark({super.key, this.size = 36, this.floor});
+/// The plate on the in-app pillar can display a user-entered location.
+class ParkingPillar extends StatelessWidget {
+  const ParkingPillar({super.key, this.size = 36, this.location});
   final double size;
-  final String? floor;
+  final String? location;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    image: true,
-    label: floor == null ? '차자리 마크' : '차자리 마크, 주차 층 $floor',
-    child: ExcludeSemantics(
-      child: SizedBox.square(
-        dimension: size,
-        child: CustomPaint(painter: _PinPainter(floor)),
+  Widget build(BuildContext context) {
+    final label = location == null || location!.isEmpty ? 'P' : location!;
+    return Semantics(
+      image: true,
+      label: location == null || location!.isEmpty
+          ? '주차 기둥'
+          : '주차 기둥, $location',
+      child: ExcludeSemantics(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(size * 0.23),
+          child: SizedBox.square(
+            dimension: size,
+            child: CustomPaint(
+              foregroundPainter: _PillarLettering(label),
+              child: Image.asset('assets/brand/parking-pillar.png'),
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-class _PinPainter extends CustomPainter {
-  const _PinPainter(this.floor);
-  final String? floor;
-  static const _accentDeep = Palette.accentDeep;
+class _PillarLettering extends CustomPainter {
+  const _PillarLettering(this.label);
+  final String label;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final side = size.shortestSide;
-    canvas.translate((size.width - side) / 2, (size.height - side) / 2);
-    canvas.scale(side / 1024);
-    final blue = Paint()..color = Palette.accent;
-    final white = Paint()..color = Colors.white;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(0, 0, 1024, 1024),
-        const Radius.circular(300),
-      ),
-      blue,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(512, 846), width: 260, height: 52),
-      Paint()..color = _accentDeep,
-    );
-    final pin = Path()
-      ..moveTo(512, 830)
-      ..cubicTo(420, 700, 276, 590, 276, 430)
-      ..arcToPoint(const Offset(748, 430), radius: const Radius.circular(236))
-      ..cubicTo(748, 590, 604, 700, 512, 830)
-      ..close();
-    canvas.drawPath(pin, white);
-    final label = floor;
-    if (label == null) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(432, 290, 160, 280),
-          const Radius.circular(60),
-        ),
-        blue,
-      );
-      canvas.drawCircle(const Offset(424, 382), 16, blue);
-      canvas.drawCircle(const Offset(600, 382), 16, blue);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(454, 344, 116, 58),
-          const Radius.circular(18),
-        ),
-        white,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(454, 470, 116, 44),
-          const Radius.circular(14),
-        ),
-        white,
-      );
-      return;
-    }
+    // Coordinates match the blue front panel of the launcher artwork.
+    canvas.scale(size.width / 1024, size.height / 1024);
+    final compact = label.characters.length <= 2;
     final text = TextPainter(
       text: TextSpan(
         text: label,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: 'NotoSansKR',
-          fontSize: 236,
+          fontSize: compact ? 272 : 112,
           fontWeight: FontWeight.w700,
-          color: Palette.accent,
+          height: 1.1,
+          color: Colors.white,
         ),
       ),
+      maxLines: compact ? 1 : 2,
+      ellipsis: '…',
+      textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
       textScaler: TextScaler.noScaling,
-    )..layout();
-    text.paint(canvas, Offset(512 - text.width / 2, 430 - text.height / 2));
+    )..layout(minWidth: 472, maxWidth: 472);
+    text.paint(canvas, Offset(204, 488 - text.height / 2));
     text.dispose();
   }
 
   @override
-  bool shouldRepaint(_PinPainter old) => old.floor != floor;
+  bool shouldRepaint(_PillarLettering old) => old.label != label;
 }
 
 /// Borderless white card. Pass [color] for a tinted card.

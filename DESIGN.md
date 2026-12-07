@@ -4,10 +4,10 @@
 Active · 2026-11-06. Flutter Android/iOS and browser preview. Evidence: docs/PRD.md, ARCHITECTURE.md, DECISIONS.md, ROADMAP_AND_QA.md the user's physical-iPhone lock-screen/Dynamic Island captures, current Flutter browser captures, and Mobbin iOS reference screens inspected on 2026-11-04. Latest product direction: Google sign-in, one family vehicle per account, owner-issued invitation links/codes, and floor-number launcher icons. The 2026-11-11 simplification decisions (docs/DECISIONS.md) are reflected in the sections below.
 
 ## Brand
-차자리 · 가족과 함께 기억하는 우리 차의 자리. 앱 이름은 런처 라벨과 앱 안에서만 쓰고, 아이콘·위젯에는 적지 않는다. Calm, practical. 2026-11-04 사용자 선택: 담백하고 또렷하게, 정보와 버튼 위계 중심. Neutral canvas, borderless white cards, ink pill actions, one pale blue hero tint and blue highlights. The later 2026-11-04 request replaces all active green/lime styling with blue/slate while preserving the information and button hierarchy. Avoid noisy gradients, technical jargon, fake sync indicators and decorative statistics.
+주디 (주차 어디?) · 가족과 공유하는 주차 위치 기록 앱. 앱 이름은 런처 라벨과 앱 안에서만 쓰고, 아이콘·위젯에는 적지 않는다. Calm, practical. 2026-11-04 사용자 선택: 담백하고 또렷하게, 정보와 버튼 위계 중심. Neutral canvas, borderless white cards, ink pill actions, one pale blue hero tint and blue highlights. The later 2026-11-04 request replaces all active green/lime styling with blue/slate while preserving the information and button hierarchy. Avoid noisy gradients, technical jargon, fake sync indicators and decorative statistics.
 
 ## Product goals
-Find the current parking location immediately. Save with floor and zone taps plus explicit confirmation. Share only through authorized membership. No automatic location inference or paid OCR.
+Find the current parking location immediately. Capture sign text or enter a location in one line, review it and save. Floor and zone selection is also available. Share only through authorized membership. No automatic location inference or paid OCR.
 
 ## Personas and jobs
 Two to three family members sharing a car, often with one hand in a dim underground parking garage. Prioritize large text, predictable controls and clear save outcomes.
@@ -89,7 +89,11 @@ Implementation scope: iOS ParkingWidget view/configuration; Android ParkingWidge
 
 Acceptance: the timestamp comes from the saved record; missing/invalid records and long labels stay readable; cold/warm carcar://parking opens one existing parking form only after a valid controller and vehicle are ready; carcar://home opens home; logout/session replacement cannot replay an old pending request; app saving still waits for server confirmation. Run Dart format, Flutter analyze/tests, Android resource/Kotlin build and timestamp/security checks. iOS compilation and native visual/tap validation require Mac/Xcode; local WSL checks must not be reported as those results. Existing medium/large iOS widgets may need replacement with the small widget after installing the new build.
 
-## Pin icon and blue tone · 2026-11-10
+## 주차 기둥 아이콘 · 2026-12-07
+
+기본 아이콘은 주차 기둥에 P를 표시한다. 층수 아이콘 11종은 기둥의 같은 면에 F1–F5 또는 B1–B6를 표시한다. 기기 설정과 저장된 위치를 기준으로 아이콘을 선택하며, 자유 입력 문구에서 지원 층수를 확정할 수 없으면 기본 P를 사용한다. 앱과 위젯의 위치 영역은 저장된 문구를 보여 준다.
+
+## 이전 핀 아이콘 디자인 · 2026-11-10
 
 The user chose design direction A (자리 핀) from three icon studies. The launcher icon is a white map pin on brand blue #2563EB holding the car silhouette; the eleven floor icons keep the same pin and put the floor label (F1–F5, B1–B6) inside the pin head in brand blue. The in-app brand mark (`PinMark`) draws the same geometry, so the home header and desktop sidebar show the car pin by default and the parked floor as soon as a server-confirmed record exists; the launcher icon follows under its existing conditions (supported platform, active app, native success), so the two can differ briefly. Since 2026-11-11 an iPhone follows only while its per-device switch is on (default off), so there the header pin can show a floor while the launcher keeps the default pin. Only floors with a launcher icon appear in the header; otherwise the car pin stays. The 36px header label is decorative (about 8px); the location card remains the readable floor display and the mark's semantics carry the floor. Android 13+ themed icons get a separate monochrome layer with the label knocked out of the pin.
 

@@ -267,7 +267,7 @@ class AppController extends ChangeNotifier {
       !NativeBridge.floorIconIsOptIn ||
       (preferences?.getBool(floorIconPreferenceKey) ?? false);
   String? get _floorIcon =>
-      floorIconEnabled ? NativeBridge.iconForFloor(latest?.floor) : null;
+      floorIconEnabled ? NativeBridge.iconForFloor(latest?.floorForIcon) : null;
 
   Future<void> setFloorIconEnabled(bool enabled) async {
     if (_disposed) throw const AppException('로그인 상태가 바뀌었어요. 다시 시도해 주세요.');

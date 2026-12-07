@@ -206,6 +206,32 @@ void main() {
     expect(writes, ['floor_b2']);
     expect(current, 'floor_b2');
   });
+  test('confirmed freeform location uses its single supported floor', () async {
+    await controller.initialize();
+    await drain();
+    for (final item in <String, String?>{
+      'B2 동문 P-027': 'floor_b2',
+      '지하 3층 101동 앞': 'floor_b3',
+      'B1 / B2': null,
+      '기둥 B2': null,
+      'B2 구역': null,
+      'B2-027': null,
+      '지하 7층': null,
+      '정문 옆 P-027': null,
+      '기둥 B2 / 지상 2층': 'floor_f2',
+    }.entries) {
+      repository.pendingSave = Completer();
+      final save = controller.save(ParkingDraft(locationLabel: item.key));
+      final previous = current;
+      await drain();
+      expect(current, previous);
+      final saved = floorRecord('').toJson()..['location_label'] = item.key;
+      repository.pendingSave!.complete(ParkingRecord.fromJson(saved));
+      await save;
+      await drain();
+      expect(current, item.value, reason: item.key);
+    }
+  });
   test('failed save leaves confirmed icon unchanged', () async {
     await controller.initialize();
     await drain();

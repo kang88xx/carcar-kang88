@@ -428,7 +428,7 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => MaterialApp(
     navigatorKey: _navigatorKey,
-    title: '차자리 · 우리 차의 자리',
+    title: '주디 (주차 어디?) · 주차 위치 기록',
     debugShowCheckedModeBanner: false,
     theme: buildTheme(),
     locale: const Locale('ko'),

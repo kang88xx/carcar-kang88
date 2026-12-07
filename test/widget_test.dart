@@ -46,7 +46,7 @@ void main() {
     await demo(tester);
     await tester.tap(find.text('설정'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('차자리 $version\n'), findsOneWidget);
+    expect(find.textContaining('주디 $version\n'), findsOneWidget);
   });
 
   testWidgets('family alert switch opens the settings tab without scrolling', (
@@ -169,7 +169,7 @@ void main() {
       expect(find.text('다른 가족의 새 기록은 앱을 열면 위젯에 보여요.'), findsOneWidget);
       // Tests run as Android: its own note shows, the iPhone steps do not.
       expect(find.textContaining('Android 위젯의 실제 크기와 모양'), findsOneWidget);
-      expect(find.text('iPhone'), findsNothing);
+      expect(find.text('iPhone·iPad'), findsNothing);
       expect(find.textContaining('별도의 위젯 저장 권한'), findsNothing);
       expect(find.text('위젯 설정으로 이동'), findsNothing);
       expect(tester.takeException(), isNull);

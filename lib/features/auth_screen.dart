@@ -159,7 +159,7 @@ class _AuthScreenState extends State<AuthScreen> {
       }
       if (mounted) {
         setState(
-          () => _notice = 'Google에서 로그인하면 차자리로 돌아와요. 취소했다면 다시 시작할 수 있어요.',
+          () => _notice = 'Google에서 로그인하면 주디로 돌아와요. 취소했다면 다시 시작할 수 있어요.',
         );
       }
     } on Object catch (error) {
@@ -266,7 +266,7 @@ class _AuthScreenState extends State<AuthScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.client == null) ...[
-          Text('차자리를 먼저 만나보세요', style: Theme.of(context).textTheme.titleLarge),
+          Text('주디를 먼저 만나보세요', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           const Text(
             '가입 없이 화면과 주차 기록을 체험할 수 있어요.',

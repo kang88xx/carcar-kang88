@@ -22,15 +22,15 @@ Future<void> showWidgetGuide(BuildContext context) {
             const SizedBox(height: 20),
             if (!android) ...[
               const Text(
-                'iPhone',
+                'iPhone·iPad',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               const _GuideStep('1', '홈 화면의 빈 곳을 길게 눌러요.'),
               const _GuideStep('2', '편집 → 위젯 추가를 눌러요.'),
-              const _GuideStep('3', '차자리를 검색하고 소형 정사각형 위젯을 추가해요.'),
+              const _GuideStep('3', '주디를 검색하고 소형 정사각형 위젯을 추가해요.'),
               const Text(
-                'iOS 17 이상에서 사용할 수 있어요.',
+                'iOS·iPadOS 17 이상에서 사용할 수 있어요.',
                 style: TextStyle(fontSize: 12, color: Palette.muted),
               ),
             ],
@@ -42,7 +42,7 @@ Future<void> showWidgetGuide(BuildContext context) {
               ),
               const SizedBox(height: 8),
               const _GuideStep('1', '홈 화면의 빈 곳을 길게 눌러요.'),
-              const _GuideStep('2', '위젯 목록에서 차자리를 찾아요.'),
+              const _GuideStep('2', '위젯 목록에서 주디를 찾아요.'),
               const _GuideStep('3', '2×2 위젯을 길게 눌러 원하는 자리에 놓아요.'),
             ],
             if (android)

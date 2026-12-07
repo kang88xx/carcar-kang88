@@ -8,9 +8,9 @@ final class IconAlertWatcherTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let carcar = XCUIApplication(bundleIdentifier: "com.kang88.carcar")
         let notices: [(message: String, button: String)] = [
-            ("You have changed the icon for “차자리”.", "OK"),
-            ("You have changed the icon for \"차자리\".", "OK"),
-            ("‘차자리’ 아이콘을 변경했습니다.", "확인")
+            ("You have changed the icon for “주디”.", "OK"),
+            ("You have changed the icon for \"주디\".", "OK"),
+            ("‘주디’ 아이콘을 변경했습니다.", "확인")
         ]
         var dismissed = 0
         let deadline = Date().addingTimeInterval(600)
