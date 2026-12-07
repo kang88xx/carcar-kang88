@@ -165,9 +165,16 @@ class ParkingDraft {
   });
   final String floor, zone, spot, note;
   String get fingerprint => '$floor\u0000$zone\u0000$spot\u0000$note';
-  String? validate(Vehicle vehicle) {
-    if (!vehicle.floors.contains(floor)) return '층수를 선택해 주세요.';
-    if (!vehicle.zones.contains(zone)) return '구역을 선택해 주세요.';
+  String? validate() {
+    if (floor.trim().isEmpty) return '층수를 선택해 주세요.';
+    if (zone.trim().isEmpty) return '구역을 선택해 주세요.';
+    for (final label in [floor, zone]) {
+      if (label.runes.length > 20 ||
+          label != label.trim() ||
+          RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]').hasMatch(label)) {
+        return '층수와 구역은 앞뒤 공백 없이 한 줄로 20자까지 입력해 주세요.';
+      }
+    }
     if (spot.runes.length > 20) return '주차 번호는 20자까지 입력할 수 있어요.';
     if (note.runes.length > 500) return '메모는 500자까지 입력할 수 있어요.';
     return null;
@@ -191,45 +198,105 @@ OcrSuggestion parseParkingText(
   List<String> floors = defaultFloors,
   List<String> zones = defaultZones,
 }) {
-  final normalized = text
+  var remaining = text
+      .replaceAllMapped(
+        RegExp(r'[！-～]'),
+        (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xfee0),
+      )
       .toUpperCase()
-      .replaceAll('Ｂ', 'B')
-      .replaceAll('－', '-');
+      .replaceAll(RegExp('[–—−]'), '-');
   final floorCandidates = <String>{};
-  for (final match in RegExp(
-    r'(?:지하\s*|\bB\s*-?\s*)(\d{1,2})(?:\s*층|\b)',
-  ).allMatches(normalized)) {
-    final value = 'B${int.parse(match.group(1)!)}';
-    if (floors.contains(value)) floorCandidates.add(value);
-  }
-  final floor = floorCandidates.length == 1 ? floorCandidates.single : null;
-  final withoutFloor = normalized.replaceAll(
-    RegExp(r'(?:지하\s*|\bB\s*-?\s*)\d{1,2}(?:\s*층|\b)'),
-    ' ',
-  );
   final zoneCandidates = <String>{};
   final spots = <String>{};
-  for (final match in RegExp(
-    r'\b([A-Z])\s*[-:]?\s*(\d{1,4})\b',
-  ).allMatches(withoutFloor)) {
-    if (zones.contains(match.group(1))) {
-      zoneCandidates.add(match.group(1)!);
-      spots.add(match.group(2)!);
+
+  // Explicit word edges also work beside Korean, unlike ASCII word boundaries.
+  final wordCharacter = RegExp(r'[A-Z0-9가-힣]');
+  void consume(String pattern, void Function(Match) collect) {
+    remaining = remaining.replaceAllMapped(
+      RegExp('(?:$pattern)(?![A-Z0-9가-힣])'),
+      (match) {
+        if (match.start > 0 &&
+            wordCharacter.hasMatch(remaining[match.start - 1])) {
+          return match[0]!;
+        }
+        collect(match);
+        return ' ';
+      },
+    );
+  }
+
+  // Match custom labels first, longest first so a shorter preset cannot
+  // consume part of a configured name. Preserve the apartment's spelling.
+  List<String> longestFirst(List<String> options) =>
+      options.where((s) => s.isNotEmpty).toList()
+        ..sort((a, b) => b.length.compareTo(a.length));
+  void addZone(String value) {
+    zoneCandidates.add(
+      zones.firstWhere(
+        (zone) => zone.toUpperCase() == value,
+        orElse: () => value,
+      ),
+    );
+  }
+
+  for (final zone in longestFirst(zones)) {
+    if (zone.endsWith('구역')) {
+      consume(
+        RegExp.escape(zone.toUpperCase()),
+        (_) => zoneCandidates.add(zone),
+      );
     }
   }
-  for (final zone in zones) {
-    if (RegExp(
-      '(?:^|\\s)${RegExp.escape(zone)}(?:\\s*구역|\\s*ZONE|\\s|\$)',
-    ).hasMatch(withoutFloor)) {
-      zoneCandidates.add(zone);
+  consume(r'([A-Z0-9가-힣]{1,20})[ \t]*구역', (m) => addZone(m[1]!));
+  consume(r'(?:ZONE|구역)[ \t:-]+([A-Z0-9가-힣]{1,20})', (m) => addZone(m[1]!));
+  for (final floor in longestFirst(floors)) {
+    consume(
+      RegExp.escape(floor.toUpperCase()),
+      (_) => floorCandidates.add(floor),
+    );
+  }
+  consume('옥상', (_) => floorCandidates.add('옥상'));
+  consume(r'(지하|지상|B|F)[ \t]*-?[ \t]*(\d{1,2})(?:[ \t]*층|F)?', (m) {
+    final prefix = m[1] == '지하' || m[1] == 'B' ? 'B' : 'F';
+    floorCandidates.add('$prefix${int.parse(m[2]!)}');
+  });
+  consume(r'(\d{1,2})[ \t]*(?:층|F)', (m) {
+    floorCandidates.add('F${int.parse(m[1]!)}');
+  });
+  consume(r'(?:번호|NO\.?)[ \t]*[:#-]?[ \t]*(\d{1,5})(?:번)?', (m) {
+    spots.add(m[1]!);
+  });
+
+  // Treat a configured code such as C24 as one zone before trying to
+  // interpret that same code as an abbreviated zone and spot.
+  final zoneWithNumber = RegExp(r'\d');
+  for (final zone in longestFirst(zones).where(zoneWithNumber.hasMatch)) {
+    consume(RegExp.escape(zone.toUpperCase()), (_) => zoneCandidates.add(zone));
+  }
+  consume(r'([A-Z]{1,3}|[가-힣])[ \t]*[-:]?[ \t]*(\d{1,5})(?:번)?', (m) {
+    addZone(m[1]!);
+    spots.add(m[2]!);
+  });
+  for (final zone in longestFirst(zones)) {
+    consume(RegExp.escape(zone.toUpperCase()), (_) => zoneCandidates.add(zone));
+  }
+  consume(r'([A-Z])', (m) => addZone(m[1]!));
+  consume(r'(\d{1,5})번', (m) => spots.add(m[1]!));
+  // Isolated short labels and numbers are common when OCR splits the sign
+  // into lines. Require corroborating context for either kind of bare label.
+  final lines = remaining.split('\n').map((line) => line.trim()).toList();
+  final bareSpot = RegExp(r'^\d{1,5}$');
+  final numbers = lines.where(bareSpot.hasMatch).toList();
+  if (floorCandidates.isNotEmpty || spots.isNotEmpty || numbers.isNotEmpty) {
+    final bareZone = RegExp(r'^(?:[A-Z]{2}|[가-힣])$');
+    const signs = {'IN', 'UP', 'NO', '상', '하', '층', '번'};
+    for (final label in lines.where(bareZone.hasMatch)) {
+      if (!signs.contains(label)) addZone(label);
     }
   }
-  final explicitSpot = RegExp(
-    r'(?:번호\s*|NO\.?\s*)(\d{1,4})\b',
-  ).firstMatch(withoutFloor);
-  if (explicitSpot != null) spots.add(explicitSpot.group(1)!);
+  if (zoneCandidates.length == 1) spots.addAll(numbers);
   return OcrSuggestion(
-    floor: floor,
+    floor: floorCandidates.length == 1 ? floorCandidates.single : null,
     zone: zoneCandidates.length == 1 ? zoneCandidates.single : null,
     spot: spots.length == 1 && zoneCandidates.length <= 1 ? spots.single : null,
     rawText: text,

@@ -27,8 +27,7 @@ set role authenticated;
 select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','F5','F')->>'zone'='F','F zone saves');
 select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','B5','가')->>'zone'='가','가 zone saves');
 select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','F1','바')->>'zone'='바','바 zone saves');
-do $$begin
- begin perform public.create_parking_record_and_set_latest(current_setting('test.options_vehicle')::uuid,'B6','A'); raise exception 'FAIL: B6 accepted'; exception when invalid_parameter_value then raise notice 'PASS: B6 rejected for new records'; end;
-end $$;
+select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','B8','동문')->>'zone'='동문','Off-list labels save');
+select pg_temp.assert_true((select not ('동문'=any(allowed_zones)) from public.apartments where name='옵션 검사'),'Recording leaves apartment presets intact');
 reset role;
 rollback;

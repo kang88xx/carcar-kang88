@@ -127,6 +127,139 @@ void main() {
     return controller;
   }
 
+  const pickerChannel = MethodChannel('plugins.flutter.io/image_picker');
+  const nativeChannel = MethodChannel('carcar/native');
+
+  testWidgets(
+    'camera suggestions outside presets can be edited before saving',
+    (tester) async {
+      final controller = await openForm(tester);
+      final latest = controller.latest?.id;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(pickerChannel, (call) async {
+        expect(call.method, 'pickImage');
+        return '/local/test-sign.jpg';
+      });
+      messenger.setMockMethodCallHandler(nativeChannel, (call) async {
+        if (call.method != 'recognizeText') return null;
+        expect(call.arguments['path'], '/local/test-sign.jpg');
+        return 'B8\nZ42';
+      });
+      await tester.tap(find.text('표지판 촬영'));
+      await tester.pumpAndSettle();
+      expect(controller.latest?.id, latest);
+      Finder field(String label) => find.widgetWithText(TextField, label);
+      String value(String label) =>
+          tester.widget<TextField>(field(label)).controller!.text;
+      expect(value('층수'), 'B8');
+      expect(value('구역'), 'Z');
+      expect(value('주차 번호 (선택)'), '42');
+      await tester.ensureVisible(field('구역'));
+      await tester.enterText(field('구역'), '북문 옆');
+      expect(controller.latest?.id, latest);
+      await tester.tap(find.text('체험 기록 저장'));
+      await tester.pumpAndSettle();
+      expect(controller.latest!.floor, 'B8');
+      expect(controller.latest!.zone, '북문 옆');
+      expect(controller.latest!.spot, '42');
+      expect(controller.vehicle!.zones, isNot(contains('북문 옆')));
+    },
+  );
+
+  testWidgets('cancelled camera leaves manual custom location available', (
+    tester,
+  ) async {
+    final controller = await openForm(tester);
+    final latest = controller.latest?.id;
+    var pickerCalls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (call) async {
+          pickerCalls++;
+          return null;
+        });
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(pickerCalls, 1);
+    expect(controller.latest?.id, latest);
+    await tester.tap(find.text('직접 입력'));
+    await tester.pumpAndSettle();
+    for (final entry in [('층수', '옥상'), ('구역', '동쪽 입구')]) {
+      final field = find.widgetWithText(TextField, entry.$1);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, entry.$2);
+    }
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(controller.latest!.floor, '옥상');
+    expect(controller.latest!.zone, '동쪽 입구');
+  });
+
+  testWidgets(
+    'unmatched sign leaves editable fields and existing record intact',
+    (tester) async {
+      final controller = await openForm(tester);
+      final original = controller.latest?.id;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        pickerChannel,
+        (_) async => '/local/unclear-sign.jpg',
+      );
+      messenger.setMockMethodCallHandler(
+        nativeChannel,
+        (call) async => call.method == 'recognizeText' ? '엘리베이터 입구 안내' : null,
+      );
+      await tester.tap(find.text('표지판 촬영'));
+      await tester.pumpAndSettle();
+      for (final label in ['층수', '구역']) {
+        final field = tester.widget<TextField>(
+          find.widgetWithText(TextField, label),
+        );
+        expect(field.enabled, isTrue);
+        expect(field.controller!.text, isEmpty);
+      }
+      await tester.tap(find.text('사진에서 읽은 글자'));
+      await tester.pumpAndSettle();
+      expect(find.text('엘리베이터 입구 안내'), findsOneWidget);
+      expect(controller.latest?.id, original);
+    },
+  );
+
+  testWidgets(
+    'a second sign fills the zone and space alongside the first floor',
+    (tester) async {
+      final controller = await openForm(tester);
+      final original = controller.latest?.id;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var sign = 'B8';
+      messenger.setMockMethodCallHandler(
+        pickerChannel,
+        (_) async => '/local/sign.jpg',
+      );
+      messenger.setMockMethodCallHandler(
+        nativeChannel,
+        (call) async => call.method == 'recognizeText' ? sign : null,
+      );
+      String value(String label) => tester
+          .widget<TextField>(find.widgetWithText(TextField, label))
+          .controller!
+          .text;
+      await tester.tap(find.text('표지판 촬영'));
+      await tester.pumpAndSettle();
+      expect(value('층수'), 'B8');
+      expect(value('구역'), isEmpty);
+      sign = 'Z42';
+      await tester.tap(find.text('표지판 촬영'));
+      await tester.pumpAndSettle();
+      expect(value('층수'), 'B8');
+      expect(value('구역'), 'Z');
+      expect(value('주차 번호 (선택)'), '42');
+      expect(controller.latest?.id, original);
+    },
+  );
+
   for (final width in [320.0, 393.0]) {
     testWidgets('iOS ${width}px keeps floor and zone groups in single rows', (
       tester,

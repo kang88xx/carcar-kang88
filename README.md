@@ -59,8 +59,8 @@ flutter run --dart-define-from-file=config/local.json
 - 계정당 차량 한 대·차량 번호 중복 등록 차단(등록 시 서버 확인)·아파트 층과 구역 설정
 - 소유자/구성원 권한·초대 링크를 받은 가족은 로그인 후 버튼 한 번으로 참여(코드 직접 입력도 가능)·한 사람용 24시간 초대·구성원 제거와 탈퇴
 - 서버 확인 후 주차 저장·중복 요청 방지·검색 가능한 이력·Realtime
-- Android ML Kit·iOS Vision 사진 인식과 편집 가능한 후보; 원본 사진은 서버에 업로드하지 않음
-- 정사각형 네이티브 위젯의 기록 시각·위치 표시와 앱의 주차 입력 화면 바로 가기(앱 이름 없는 고대비 위젯)
+- Android ML Kit·iOS Vision으로 표지판을 읽어 층·구역·번호를 채웁니다. 설정 목록에 없는 표기도 확인·수정해 저장할 수 있으며 사진은 기기에서만 처리합니다.
+- 정사각형 네이티브 위젯의 기록 시각·위치 표시와 표지판 촬영 바로 가기(앱 이름 없는 고대비 위젯)
 - 기기별 가족 알림·야간 시간대·독립적인 차량 찾기 표시
 - 얇은 iOS Live Activity와 표시 종료 버튼·Dynamic Island의 자동차/층수 묶음
 - 자리 핀 앱 아이콘과 주차 층수를 핀 안에 표시하는 층수 아이콘 11종(F1–F5, B1–B6; iPhone은 설정에서 켠 기기만 적용·기본 꺼짐, Android는 자동), 저장 층에 맞춰 함께 바뀌는 홈 헤더 핀·홈 화면 위젯 추가 안내
@@ -109,6 +109,8 @@ Android 개발용 APK는 `build/app/outputs/flutter-apk/app-debug.apk`에 생성
 [제품 요구사항](docs/PRD.md), [아키텍처](docs/ARCHITECTURE.md), [디자인 기준](DESIGN.md), [보안과 비용](docs/SECURITY_AND_COST.md), [결정 기록](docs/DECISIONS.md), [QA 수용 기준](docs/ROADMAP_AND_QA.md), [푸시 배포 계약](supabase/deployment/PUSH.md)을 참고하세요.
 
 Supabase migration은 `supabase/migrations/`에 순서대로 보존합니다. 새 개발 프로젝트에 적용하며 기존 운영 DB에는 검토 없이 재적용하지 않습니다. 월 서버비 $0을 목표로 Supabase Free와 기기 내 OCR을 사용합니다.
+
+설정 목록 밖의 층·구역을 가족과 공유하려면 앱 업데이트 전에 `20261207000000_custom_parking_labels.sql`을 적용합니다. 이 변경은 기존 설정과 이력을 보존합니다.
 
 새 주차 기본값(F1~F5/B1~B5, A~F/가~바)은 `20261106034310_parking_option_defaults.sql`에 포함합니다. 2026-11-06 서버에 적용하고 기본값·기존 이력·접근 권한 유지까지 확인했습니다. 사용자 지정 설정과 주차 이력은 보존합니다.
 

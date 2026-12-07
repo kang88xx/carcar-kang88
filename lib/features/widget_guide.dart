@@ -16,7 +16,9 @@ Future<void> showWidgetGuide(BuildContext context) {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('정사각형 위젯에서 마지막 주차 위치를 확인하고, 주차 기록을 누르면 앱의 입력 화면이 열려요.'),
+            const Text(
+              '위젯의 ‘주차 기록’을 누르면 앱에서 카메라가 열려요. 표지판을 찍고 위치를 확인한 뒤 저장하세요.',
+            ),
             const SizedBox(height: 20),
             if (!android) ...[
               const Text(

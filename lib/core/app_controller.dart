@@ -127,7 +127,7 @@ class AppController extends ChangeNotifier {
     if (saving) throw const AppException('이미 저장하고 있어요. 잠시만 기다려 주세요.');
     final current = vehicle;
     if (current == null) throw const AppException('먼저 차량을 등록해 주세요.');
-    final validation = draft.validate(current);
+    final validation = draft.validate();
     if (validation != null) throw AppException(validation);
     final fingerprint = '${current.id}\u0000${draft.fingerprint}';
     final attempt = now();

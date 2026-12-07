@@ -27,7 +27,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const parkingUrl = 'carcar://parking';
 
+  var cameraLaunches = 0;
   setUp(() {
+    cameraLaunches = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/image_picker'),
+          (call) async {
+            expect(call.method, 'pickImage');
+            cameraLaunches++;
+            return null; // User cancels and reviews the manual form.
+          },
+        );
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -94,9 +105,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(ParkingForm), findsNothing);
+    expect(cameraLaunches, 0);
     repository.ready.complete();
     await tester.pumpAndSettle();
     expect(find.byType(ParkingForm), findsOneWidget);
+    expect(
+      tester.widget<ParkingForm>(find.byType(ParkingForm)).startWithCamera,
+      isTrue,
+    );
     expect(
       tester
           .widget<ParkingForm>(find.byType(ParkingForm))
@@ -105,6 +121,7 @@ void main() {
           .userId,
       'A',
     );
+    expect(cameraLaunches, 1);
     expect(find.text('어디에 주차했나요?'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -123,6 +140,10 @@ void main() {
       links.add(Uri.parse(parkingUrl));
       await tester.pumpAndSettle();
       expect(find.byType(ParkingForm), findsOneWidget);
+      expect(
+        tester.widget<ParkingForm>(find.byType(ParkingForm)).startWithCamera,
+        isTrue,
+      );
       await tester.enterText(
         find.widgetWithText(TextField, '주차 번호 (선택)'),
         '73',
@@ -131,6 +152,7 @@ void main() {
       links.add(Uri.parse(parkingUrl));
       await tester.pumpAndSettle();
       expect(find.byType(ParkingForm), findsOneWidget);
+      expect(cameraLaunches, 1);
       expect(find.text('73'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -152,6 +174,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('마지막 주차 위치'), findsOneWidget);
     expect(find.byType(ParkingForm), findsNothing);
+    expect(cameraLaunches, 0);
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ParkingForm>(find.byType(ParkingForm)).startWithCamera,
+      isFalse,
+    );
     await tester.pumpWidget(const SizedBox());
     await links.close();
     auth.dispose();

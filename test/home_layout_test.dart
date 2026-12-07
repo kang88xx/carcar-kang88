@@ -105,7 +105,7 @@ void main() {
           zone: longZone,
           spot: longSpot,
           note: note,
-        ).validate(vehicle),
+        ).validate(),
         isNull,
       );
       final record = ParkingRecord(

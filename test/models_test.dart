@@ -37,12 +37,9 @@ void main() {
       '바',
     ]);
     for (final zone in ['F', '가', '바']) {
-      expect(ParkingDraft(floor: 'F1', zone: zone).validate(vehicle), isNull);
+      expect(ParkingDraft(floor: 'F1', zone: zone).validate(), isNull);
     }
-    expect(
-      const ParkingDraft(floor: 'B6', zone: 'A').validate(vehicle),
-      isNotNull,
-    );
+    expect(const ParkingDraft(floor: 'B6', zone: 'A').validate(), isNull);
   });
   test('server configuration is preserved even when matching old defaults', () {
     final data = vehicle
@@ -84,10 +81,51 @@ void main() {
       expect(result.zone, isNull);
       expect(result.spot, isNull);
     });
-    test('does not suggest floors outside apartment configuration', () {
+    test('suggests floors outside apartment configuration', () {
       final result = parseParkingText('B8 C24');
-      expect(result.floor, isNull);
+      expect(result.floor, 'B8');
       expect(result.zone, 'C');
+    });
+    test('reads unfamiliar zones and normalizes common ground floor signs', () {
+      for (final floor in ['지상 8층', '8F', '8층', 'Ｆ８']) {
+        final result = parseParkingText('$floor / ＡＢ－００７');
+        expect(result.floor, 'F8');
+        expect(result.zone, 'AB');
+        expect(result.spot, '007');
+      }
+      final result = parseParkingText('옥상 / 동문구역 / 12번', floors: ['옥상']);
+      expect(result.floor, '옥상');
+      expect(result.zone, '동문');
+      expect(result.spot, '12');
+    });
+    test('reads a separate spot line and preserves a configured zone unit', () {
+      final result = parseParkingText('B9\n동문구역\n008', zones: ['동문구역']);
+      expect(result.zone, '동문구역');
+      expect(result.spot, '008');
+    });
+    test('accepts detached short zones while ignoring direction signs', () {
+      for (final zone in ['AA', '사']) {
+        final result = parseParkingText('B8\n$zone\n007\nUP\n출구');
+        expect(result.zone, zone);
+        expect(result.spot, '007');
+      }
+      expect(parseParkingText('B8\nIN\n24').zone, isNull);
+    });
+    test('an explicit zone marker wins over a floor-shaped label', () {
+      for (final label in ['ZONE B3', 'B3 구역', '구역 B3']) {
+        final result = parseParkingText('B2\n$label\n24');
+        expect(result.floor, 'B2');
+        expect(result.zone, 'B3');
+        expect(result.spot, '24');
+      }
+    });
+    test('keeps a configured numbered zone intact on an unlisted rooftop', () {
+      for (final zone in ['C24', 'AB-007']) {
+        final result = parseParkingText('옥상\n$zone', zones: [zone]);
+        expect(result.floor, '옥상');
+        expect(result.zone, zone);
+        expect(result.spot, isNull);
+      }
     });
     test('uses custom apartment floors and zones', () {
       final result = parseParkingText('B8 Z42', floors: ['B8'], zones: ['Z']);
@@ -119,20 +157,15 @@ void main() {
   });
   group('Parking input validation', () {
     test('accepts optional empty spot and note', () {
-      expect(
-        const ParkingDraft(floor: 'B2', zone: 'C').validate(vehicle),
-        isNull,
-      );
+      expect(const ParkingDraft(floor: 'B2', zone: 'C').validate(), isNull);
     });
-    test('requires allowed floor and zone', () {
-      expect(
-        const ParkingDraft(floor: 'B8', zone: 'C').validate(vehicle),
-        isNotNull,
-      );
-      expect(
-        const ParkingDraft(floor: 'B2', zone: 'Z').validate(vehicle),
-        isNotNull,
-      );
+    test('accepts custom labels and rejects invalid labels', () {
+      expect(const ParkingDraft(floor: 'B8', zone: '서문').validate(), isNull);
+      expect(ParkingDraft(floor: '🚗' * 20, zone: '동 2').validate(), isNull);
+      for (final value in ['', ' ', ' 서문', 'A\nB', 'A\u007fB', '🚗' * 21]) {
+        expect(ParkingDraft(floor: value, zone: 'A').validate(), isNotNull);
+        expect(ParkingDraft(floor: 'B2', zone: value).validate(), isNotNull);
+      }
     });
     test('accepts length boundary and rejects excess', () {
       expect(
@@ -141,25 +174,25 @@ void main() {
           zone: 'C',
           spot: '1' * 20,
           note: '가' * 500,
-        ).validate(vehicle),
+        ).validate(),
         isNull,
       );
       expect(
-        ParkingDraft(floor: 'B2', zone: 'C', spot: '1' * 21).validate(vehicle),
+        ParkingDraft(floor: 'B2', zone: 'C', spot: '1' * 21).validate(),
         isNotNull,
       );
       expect(
-        ParkingDraft(floor: 'B2', zone: 'C', note: '가' * 501).validate(vehicle),
+        ParkingDraft(floor: 'B2', zone: 'C', note: '가' * 501).validate(),
         isNotNull,
       );
     });
     test('counts Unicode codepoints consistently with PostgreSQL length', () {
       expect(
-        ParkingDraft(floor: 'B2', zone: 'C', spot: '🚗' * 20).validate(vehicle),
+        ParkingDraft(floor: 'B2', zone: 'C', spot: '🚗' * 20).validate(),
         isNull,
       );
       expect(
-        ParkingDraft(floor: 'B2', zone: 'C', spot: '🚗' * 21).validate(vehicle),
+        ParkingDraft(floor: 'B2', zone: 'C', spot: '🚗' * 21).validate(),
         isNotNull,
       );
     });

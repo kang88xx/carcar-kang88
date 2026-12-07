@@ -116,7 +116,7 @@
         android:gravity="center"
         android:orientation="horizontal"
         android:background="@drawable/widget_save"
-        android:contentDescription="주차 기록, 앱에서 입력 화면 열기">
+        android:contentDescription="주차 기록, 앱에서 표지판 촬영">
         <ImageView
             android:layout_width="22dp"
             android:layout_height="22dp"

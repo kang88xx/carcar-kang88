@@ -96,15 +96,15 @@ class _AppShellState extends State<AppShell> {
       _handledWidgetLinkId = id;
       widget.onWidgetLinkHandled?.call(id);
       _navigate(0);
-      if (destination == WidgetDestination.parking) _openParking();
+      if (destination == WidgetDestination.parking) _openParking(camera: true);
     });
   }
 
-  Future<void> _openParking() async {
+  Future<void> _openParking({bool camera = false}) async {
     if (_parkingFormOpen || c.vehicle == null) return;
     _parkingFormOpen = true;
     try {
-      await openParkingForm(context, c);
+      await openParkingForm(context, c, camera: camera);
     } finally {
       _parkingFormOpen = false;
     }
@@ -801,7 +801,7 @@ class _AppShellState extends State<AppShell> {
               child: Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
-                  '정사각형 위젯에서 주차 위치를 보고, 주차 기록을 눌러 입력 화면을 열어요.',
+                  '위젯에서 주차 위치를 보고, ‘주차 기록’을 눌러 표지판을 바로 찍어요.',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,

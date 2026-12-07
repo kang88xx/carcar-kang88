@@ -130,7 +130,7 @@ private struct ParkingWidgetView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("주차 기록")
-            .accessibilityHint("앱에서 주차 위치 입력 화면을 엽니다")
+            .accessibilityHint("앱에서 표지판을 촬영합니다")
         }
         .foregroundStyle(.white)
         .padding(12)
@@ -145,7 +145,7 @@ struct ParkingHomeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ParkingProvider()) { ParkingWidgetView(entry: $0) }
             .configurationDisplayName("마지막 주차 위치")
-            .description("정사각형 위젯에서 위치를 확인하고, 주차 기록을 눌러 앱에서 입력해요.")
+            .description("마지막 주차 위치를 확인하고, 주차 기록을 눌러 표지판을 촬영해요.")
             .supportedFamilies([.systemSmall])
             .contentMarginsDisabled()
     }

@@ -181,7 +181,7 @@ void main() {
     final vehicle = (await recovered.vehicles()).single;
     expect((await recovered.records(vehicle.id)).first.note, '보존할 메모');
   });
-  test('new zones save and persist while B6 is rejected', () async {
+  test('preset and custom labels persist across restart', () async {
     final vehicle = (await repository.vehicles()).single;
     for (final zone in ['F', '가', '바']) {
       await repository.save(
@@ -190,21 +190,16 @@ void main() {
         'zone-$zone',
       );
     }
-    await expectLater(
-      repository.save(
-        vehicle.id,
-        const ParkingDraft(floor: 'B6', zone: 'A'),
-        'removed-floor',
-      ),
-      throwsA(isA<AppException>()),
+    await repository.save(
+      vehicle.id,
+      const ParkingDraft(floor: 'B6', zone: '서문'),
+      'custom-location',
     );
     final reopened = DemoParkingRepository(preferences);
     await reopened.initialize();
-    expect((await reopened.records(vehicle.id)).take(3).map((r) => r.zone), [
-      '바',
-      '가',
-      'F',
-    ]);
+    final records = await reopened.records(vehicle.id);
+    expect(records.first.floor, 'B6');
+    expect(records.take(4).map((r) => r.zone), ['서문', '바', '가', 'F']);
   });
   test('demo is explicitly local and seeds a valid latest pointer', () async {
     expect(repository.isDemo, isTrue);
@@ -246,7 +241,7 @@ void main() {
       await expectLater(
         repository.save(
           vehicle.id,
-          const ParkingDraft(floor: 'B99', zone: 'E'),
+          const ParkingDraft(floor: '', zone: 'E'),
           'invalid',
         ),
         throwsA(isA<AppException>()),

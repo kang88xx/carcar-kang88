@@ -239,7 +239,7 @@ void main() {
   });
   test('invalid draft is rejected before contacting the server', () async {
     await expectLater(
-      controller.save(const ParkingDraft(floor: 'B99', zone: 'C')),
+      controller.save(const ParkingDraft(floor: '', zone: 'C')),
       throwsA(isA<AppException>()),
     );
     expect(repository.saveCalls, 0);

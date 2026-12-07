@@ -605,8 +605,10 @@ class DemoParkingRepository implements ParkingRepository {
     String key,
   ) async {
     if (_saved.containsKey(key)) return _saved[key]!;
-    final vehicle = _vehicles.firstWhere((v) => v.id == vehicleId);
-    final error = draft.validate(vehicle);
+    if (!_vehicles.any((v) => v.id == vehicleId)) {
+      throw const AppException('차량을 찾을 수 없어요.');
+    }
+    final error = draft.validate();
     if (error != null) throw AppException(error);
     final record = ParkingRecord(
       id: const Uuid().v4(),

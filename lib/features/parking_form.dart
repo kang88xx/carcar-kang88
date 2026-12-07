@@ -33,8 +33,11 @@ class ParkingForm extends StatefulWidget {
 }
 
 class _ParkingFormState extends State<ParkingForm> {
-  String? _floor, _zone, _error, _ocrNotice;
+  String? _error, _ocrNotice, _recognizedText;
+  final _floor = TextEditingController();
+  final _zone = TextEditingController();
   final _spot = TextEditingController();
+  bool _directInput = false;
   bool _busy = false, _scanning = false, _dirty = false;
   late final String _vehicleId;
   @override
@@ -48,11 +51,14 @@ class _ParkingFormState extends State<ParkingForm> {
 
   @override
   void dispose() {
+    _floor.dispose();
+    _zone.dispose();
     _spot.dispose();
     super.dispose();
   }
 
   Future<void> _capture({bool gallery = false}) async {
+    if (!mounted || _busy || _scanning) return;
     if (!NativeBridge.supportsOcr) {
       setState(
         () => _ocrNotice =
@@ -70,26 +76,31 @@ class _ParkingFormState extends State<ParkingForm> {
         maxWidth: 2200,
         imageQuality: 90,
       );
-      if (photo == null) return;
+      if (photo == null || !mounted) return;
       final text = await NativeBridge.recognizeText(
         photo.path,
       ).timeout(const Duration(seconds: 30));
       if (!mounted) return;
+      final vehicle = widget.controller.vehicle;
+      if (vehicle == null || vehicle.id != _vehicleId) return;
       final suggestion = parseParkingText(
         text,
-        floors: widget.controller.vehicle!.floors
-            .where((floor) => floor != 'B6')
-            .toList(),
-        zones: widget.controller.vehicle!.zones,
+        floors: vehicle.floors,
+        zones: vehicle.zones,
       );
       setState(() {
-        _floor = suggestion.floor ?? _floor;
-        _zone = suggestion.zone ?? _zone;
-        if (suggestion.spot != null) _spot.text = suggestion.spot!;
-        _dirty = _dirty || suggestion.found;
-        _ocrNotice = suggestion.found
-            ? '사진에서 읽은 내용이에요. 실제 위치와 맞는지 확인하고 수정해 주세요.'
-            : '표지판을 정확하게 읽지 못했어요. 직접 선택하거나 더 가까이서 촬영해 주세요.';
+        _directInput = true;
+        _recognizedText = suggestion.rawText.trim();
+        if (suggestion.found) {
+          // Floor and zone can be on separate signs.
+          if (suggestion.floor != null) _floor.text = suggestion.floor!;
+          if (suggestion.zone != null) _zone.text = suggestion.zone!;
+          if (suggestion.spot != null) _spot.text = suggestion.spot!;
+          _dirty = true;
+          _ocrNotice = '읽힌 항목만 채웠어요. 층수와 구역을 확인해 주세요.';
+        } else {
+          _ocrNotice = '위치를 구분하지 못했어요. 직접 입력하거나 다시 촬영해 주세요.';
+        }
       });
     } on PlatformException catch (e) {
       if (mounted) {
@@ -127,11 +138,11 @@ class _ParkingFormState extends State<ParkingForm> {
       return;
     }
     final draft = ParkingDraft(
-      floor: _floor ?? '',
-      zone: _zone ?? '',
+      floor: _floor.text.trim(),
+      zone: _zone.text.trim(),
       spot: _spot.text.trim(),
     );
-    final validation = draft.validate(widget.controller.vehicle!);
+    final validation = draft.validate();
     if (validation != null) {
       setState(() => _error = validation);
       return;
@@ -209,9 +220,34 @@ class _ParkingFormState extends State<ParkingForm> {
             ),
             const SizedBox(height: 16),
             if (_ocrNotice != null) StatusNotice(_ocrNotice!),
-            _floorChoices(vehicle?.floors ?? []),
-            const SizedBox(height: 16),
-            _zoneChoices(vehicle?.zones ?? []),
+            if (_recognizedText?.isNotEmpty == true)
+              ExpansionTile(
+                title: const Text('사진에서 읽은 글자'),
+                tilePadding: EdgeInsets.zero,
+                expandedAlignment: Alignment.centerLeft,
+                children: [SelectableText(_recognizedText!)],
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: locked
+                    ? null
+                    : () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        setState(() => _directInput = !_directInput);
+                      },
+                child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
+              ),
+            ),
+            if (_directInput) ...[
+              _labelField('층수', _floor, locked),
+              const SizedBox(height: 12),
+              _labelField('구역', _zone, locked),
+            ] else ...[
+              _floorChoices(_options(vehicle?.floors ?? [], _floor.text)),
+              const SizedBox(height: 16),
+              _zoneChoices(_options(vehicle?.zones ?? [], _zone.text)),
+            ],
             const SizedBox(height: 16),
             TextField(
               controller: _spot,
@@ -260,18 +296,41 @@ class _ParkingFormState extends State<ParkingForm> {
     ],
   );
 
+  List<String> _options(List<String> presets, String current) {
+    return current.trim().isEmpty || presets.contains(current)
+        ? presets
+        : [...presets, current];
+  }
+
+  Widget _labelField(
+    String label,
+    TextEditingController controller,
+    bool locked,
+  ) {
+    return TextField(
+      controller: controller,
+      enabled: !locked,
+      maxLength: 20,
+      decoration: InputDecoration(labelText: label, counterText: ''),
+      onChanged: (_) => setState(() {
+        _dirty = true;
+        _error = null;
+      }),
+    );
+  }
+
   void _selectFloor(String value) {
-    if (value != _floor) HapticFeedback.selectionClick();
+    if (value != _floor.text) HapticFeedback.selectionClick();
     setState(() {
-      _floor = value;
+      _floor.text = value;
       _error = null;
     });
   }
 
   void _selectZone(String value) {
-    if (value != _zone) HapticFeedback.selectionClick();
+    if (value != _zone.text) HapticFeedback.selectionClick();
     setState(() {
-      _zone = value;
+      _zone.text = value;
       _error = null;
     });
   }
@@ -281,17 +340,10 @@ class _ParkingFormState extends State<ParkingForm> {
         .where((value) => RegExp(r'^F[1-9]\d*$').hasMatch(value))
         .toList();
     final basement = options
-        .where(
-          (value) => value != 'B6' && RegExp(r'^B[1-9]\d*$').hasMatch(value),
-        )
+        .where((value) => RegExp(r'^B[1-9]\d*$').hasMatch(value))
         .toList();
     final other = options
-        .where(
-          (value) =>
-              value != 'B6' &&
-              !ground.contains(value) &&
-              !basement.contains(value),
-        )
+        .where((value) => !ground.contains(value) && !basement.contains(value))
         .toList();
     final groups = <(String, List<String>, int)>[
       if (ground.isNotEmpty) ('지상', ground, 5),
@@ -312,7 +364,12 @@ class _ParkingFormState extends State<ParkingForm> {
             ),
           ),
           const SizedBox(height: 6),
-          _choiceRows(groups[index].$2, groups[index].$3, _floor, _selectFloor),
+          _choiceRows(
+            groups[index].$2,
+            groups[index].$3,
+            _floor.text,
+            _selectFloor,
+          ),
         ],
       ],
     );
@@ -347,7 +404,12 @@ class _ParkingFormState extends State<ParkingForm> {
         const SizedBox(height: 6),
         for (var index = 0; index < groups.length; index++) ...[
           if (index > 0) const SizedBox(height: 8),
-          _choiceRows(groups[index].$1, groups[index].$2, _zone, _selectZone),
+          _choiceRows(
+            groups[index].$1,
+            groups[index].$2,
+            _zone.text,
+            _selectZone,
+          ),
         ],
       ],
     );

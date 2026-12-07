@@ -163,7 +163,7 @@ void main() {
       expect(find.text('이전 위젯의 저장 권한'), findsNothing);
       await tester.tap(find.text('홈 화면 위젯'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('정사각형 위젯에서 마지막 주차 위치'), findsOneWidget);
+      expect(find.textContaining('‘주차 기록’을 누르면 앱에서 카메라가 열려요'), findsOneWidget);
       expect(find.text('다른 가족의 새 기록은 앱을 열면 위젯에 보여요.'), findsOneWidget);
       // Tests run as Android: its own note shows, the iPhone steps do not.
       expect(find.textContaining('Android 위젯의 실제 크기와 모양'), findsOneWidget);
