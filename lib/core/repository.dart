@@ -186,13 +186,19 @@ class SupabaseParkingRepository implements ParkingRepository {
   ) async => ParkingRecord.fromJson(
     Map<String, dynamic>.from(
       await client.rpc(
-            'create_parking_record_and_set_latest',
+            draft.locationLabel.isNotEmpty
+                ? 'create_labeled_parking_record'
+                : 'create_parking_record_and_set_latest',
             params: {
               'p_vehicle_id': vehicleId,
-              'p_floor': draft.floor,
-              'p_zone': draft.zone,
-              'p_spot': draft.spot.trim(),
-              'p_note': draft.note.trim(),
+              if (draft.locationLabel.isNotEmpty)
+                'p_location_label': draft.locationLabel
+              else ...{
+                'p_floor': draft.floor,
+                'p_zone': draft.zone,
+                'p_spot': draft.spot.trim(),
+                'p_note': draft.note.trim(),
+              },
               'p_idempotency_key': key,
             },
           )
@@ -613,6 +619,7 @@ class DemoParkingRepository implements ParkingRepository {
     final record = ParkingRecord(
       id: const Uuid().v4(),
       vehicleId: vehicleId,
+      locationLabel: draft.locationLabel,
       floor: draft.floor,
       zone: draft.zone,
       spot: draft.spot.trim(),

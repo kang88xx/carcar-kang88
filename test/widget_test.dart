@@ -75,6 +75,8 @@ void main() {
       expect(find.text('마지막 주차 위치'), findsOneWidget);
       await tester.tap(find.text('주차 기록하기'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('층·구역으로 입력'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'B3'));
       await tester.tap(find.widgetWithText(ChoiceChip, 'D'));
       await tester.pump();
@@ -100,7 +102,7 @@ void main() {
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(find.text('층수를 선택해 주세요.'), findsOneWidget);
+    expect(find.text('주차 위치를 입력해 주세요.'), findsOneWidget);
     expect(find.text('어디에 주차했나요?'), findsOneWidget);
   });
   testWidgets('320px navigation and history empty search have no overflow', (
@@ -197,6 +199,8 @@ void main() {
     await demo(tester);
     await tester.tap(find.text('주차 기록하기'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'B1'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'A'));
     await tester.enterText(find.widgetWithText(TextField, '주차 번호 (선택)'), '73');
@@ -219,6 +223,8 @@ void main() {
     await start(tester);
     await demo(tester);
     await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('층·구역으로 입력'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'B1'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'A'));

@@ -144,10 +144,7 @@ void main() {
         tester.widget<ParkingForm>(find.byType(ParkingForm)).startWithCamera,
         isTrue,
       );
-      await tester.enterText(
-        find.widgetWithText(TextField, '주차 번호 (선택)'),
-        '73',
-      );
+      await tester.enterText(find.widgetWithText(TextField, '주차 위치'), '73');
       links.add(Uri.parse(parkingUrl));
       links.add(Uri.parse(parkingUrl));
       await tester.pumpAndSettle();

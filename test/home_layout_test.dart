@@ -175,6 +175,36 @@ void main() {
     createdBy: authorId,
     createdAt: createdAt ?? recordedAt,
   );
+  testWidgets('a freeform location is readable and searchable verbatim', (
+    tester,
+  ) async {
+    const label = '103동 P-27 정문 옆';
+    await showHome(
+      tester,
+      records: [
+        ParkingRecord(
+          id: 'label',
+          vehicleId: 'demo-car',
+          floor: '',
+          zone: '',
+          locationLabel: label,
+          spot: '',
+          note: '',
+          createdBy: 'demo-me',
+          createdAt: recordedAt,
+        ),
+      ],
+    );
+    expect(find.text(label), findsOneWidget);
+    expect(find.text('구역'), findsNothing);
+    await tester.tap(find.text('주차 이력'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'p-27');
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsOneWidget);
+    expect(find.text('구역'), findsNothing);
+  });
+
   testWidgets('family member named 나 is credited as the author', (
     tester,
   ) async {

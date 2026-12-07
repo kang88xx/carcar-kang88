@@ -44,19 +44,22 @@ class ParkingWidget : AppWidgetProvider() {
             val floor = data?.optString("floor").orEmpty().trim()
             val zone = data?.optString("zone").orEmpty().trim()
             val spot = data?.optString("spot").orEmpty().trim()
-            val hasRecord = floor.isNotEmpty()
+            val label = data?.optString("locationLabel").orEmpty()
+            val hasRecord = floor.isNotEmpty() || label.isNotEmpty()
             val timestamp = if (hasRecord) WidgetTimestamp.format(data?.optString("updatedAt")) else "주차 기록 없음"
             val caption = if (data?.optBoolean("isDemo") == true) "체험 · $timestamp" else timestamp
             view.setTextViewText(R.id.widget_updated, caption)
             view.setContentDescription(R.id.widget_updated, caption)
             view.setViewVisibility(R.id.widget_location, if (hasRecord) View.VISIBLE else View.GONE)
             view.setViewVisibility(R.id.widget_empty, if (hasRecord) View.GONE else View.VISIBLE)
-            view.setTextViewText(R.id.widget_floor, floor)
+            view.setTextViewText(R.id.widget_floor, label.ifEmpty { floor })
+            view.setInt(R.id.widget_floor, "setMaxLines", if (label.isEmpty()) 1 else 3)
+            view.setViewVisibility(R.id.widget_details, if (label.isEmpty()) View.VISIBLE else View.GONE)
             view.setTextViewText(R.id.widget_zone, if (zone.isEmpty() || zone.endsWith("구역")) zone else "${zone}구역")
             view.setTextViewText(R.id.widget_spot, if (spot.isEmpty() || spot.endsWith("번")) spot else "${spot}번")
             view.setViewVisibility(R.id.widget_zone, if (zone.isEmpty()) View.GONE else View.VISIBLE)
             view.setViewVisibility(R.id.widget_spot, if (spot.isEmpty()) View.GONE else View.VISIBLE)
-            view.setContentDescription(R.id.widget_location, listOf(floor, zone, spot).filter { it.isNotEmpty() }.joinToString(" · "))
+            view.setContentDescription(R.id.widget_location, label.ifEmpty { listOf(floor, zone, spot).filter { it.isNotEmpty() }.joinToString(" · ") })
             // Framework TextView autosizing starts at API 26. Older supported
             // devices use smaller text; full values remain in the spoken label.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {

@@ -156,6 +156,25 @@ void main() {
     });
   });
   group('Parking input validation', () {
+    test(
+      'one-line locations validate independently and distinguish retries',
+      () {
+        const first = ParkingDraft(locationLabel: '서문');
+        expect(first.validate(), isNull);
+        expect(
+          first.fingerprint,
+          isNot(const ParkingDraft(locationLabel: '정문').fingerprint),
+        );
+        expect(ParkingDraft(locationLabel: '🚗' * 80).validate(), isNull);
+        for (final invalid in [' ', '서문\n옆', '🚗' * 81]) {
+          expect(ParkingDraft(locationLabel: invalid).validate(), isNotNull);
+        }
+        expect(
+          const ParkingDraft(locationLabel: '서문', zone: 'A').validate(),
+          isNotNull,
+        );
+      },
+    );
     test('accepts optional empty spot and note', () {
       expect(const ParkingDraft(floor: 'B2', zone: 'C').validate(), isNull);
     });
@@ -224,6 +243,25 @@ void main() {
       expect(record.position, 'B2 · C구역 · 24번');
       expect(record.note, '보관된 가족 기록');
     });
+    test(
+      'a compatibility floor remains a label across server and demo JSON',
+      () {
+        final row = {
+          'id': 'label-record',
+          'vehicle_id': 'car',
+          'floor': 'B2',
+          'zone': '',
+          'location_label': 'B2',
+          'created_at': '2026-12-07T02:00:00Z',
+        };
+        final record = ParkingRecord.fromJson(row);
+        expect(record.floor, isEmpty);
+        expect(record.position, 'B2');
+        final stored = record.toJson();
+        expect(stored['floor'], 'B2');
+        expect(ParkingRecord.fromJson(stored).floor, isEmpty);
+      },
+    );
     test('preserves timestamp instant through JSON round trip', () {
       final record = ParkingRecord(
         id: 'record',

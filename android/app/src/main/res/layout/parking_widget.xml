@@ -57,6 +57,7 @@
             android:autoSizeStepGranularity="1sp"
             android:importantForAccessibility="no" />
         <LinearLayout
+            android:id="@+id/widget_details"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"

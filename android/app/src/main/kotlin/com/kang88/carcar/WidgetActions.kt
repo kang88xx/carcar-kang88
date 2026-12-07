@@ -100,6 +100,7 @@ object WidgetActions {
             if (record != null) {
                 val previous = c.getSharedPreferences("carcar_widget", Context.MODE_PRIVATE)
                 val snapshot = try { JSONObject(previous.getString("snapshot", "{}")!!) } catch (_: Exception) { JSONObject() }
+                snapshot.remove("locationLabel")
                 for (field in listOf("floor", "zone", "spot")) snapshot.put(field, record!!.getString(field))
                 snapshot.put("updatedAt", record!!.getString("created_at")).put("isDemo", false)
                 snapshot.put("userId", session.getString("userId")).put("vehicleId", session.getString("vehicleId"))

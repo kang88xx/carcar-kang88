@@ -13,6 +13,8 @@ import app_links
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let groupID = "group.com.kang88.carcar"
   private var findingTask: Task<Void, Never>?
+  private var lastFindingLocation: [String]?
+  private var findingUpdate: Task<Void, Never>?
   private let familyPush = PushNotifications()
   private var changingLauncherIcon = false
   private var appleSignInRequest: AppleSignInRequest?
@@ -70,15 +72,7 @@ import app_links
           result(nil)
         } catch { result(FlutterError(code: "widget_session_failed", message: "위젯 보안 설정을 갱신하지 못했어요.", details: nil)) }
       case "updateSnapshot":
-        var snapshot: [String: Any] = [:]
-        for key in ["vehicleName", "floor", "zone", "spot", "updatedAt", "userId", "vehicleId"] {
-          snapshot[key] = String((args[key] as? String ?? "").prefix(100))
-        }
-        snapshot["isDemo"] = args["isDemo"] as? Bool ?? false
-        do { try WidgetSession.locked { try WidgetSnapshots.merge(snapshot) } }
-        catch { result(FlutterError(code: "app_group_unavailable", message: "위젯 공유 설정을 확인해 주세요.", details: nil)); return }
-        if #available(iOS 14.0, *) { WidgetCenter.shared.reloadAllTimelines() }
-        result(nil)
+        self.updateSnapshot(args, result: result)
       case "clearSnapshot":
         do { try WidgetSession.clear() }
         catch { result(FlutterError(code: "widget_clear_failed", message: "위젯 로그인을 지우지 못했어요. 다시 시도해 주세요.", details: nil)); return }
@@ -222,7 +216,58 @@ import app_links
     }
   }
 
-  private func startFinding(_ args: [String: Any], result: @escaping FlutterResult) {
+  func updateSnapshot(_ args: [String: Any], result: @escaping FlutterResult) {
+    var snapshot: [String: Any] = [:]
+    for key in ["vehicleName", "floor", "zone", "spot", "locationLabel", "updatedAt", "userId", "vehicleId"] {
+      snapshot[key] = String((args[key] as? String ?? "").prefix(100))
+    }
+    snapshot["isDemo"] = args["isDemo"] as? Bool ?? false
+    do { try WidgetSession.locked { try WidgetSnapshots.merge(snapshot) } }
+    catch { result(FlutterError(code: "app_group_unavailable", message: "위젯 공유 설정을 확인해 주세요.", details: nil)); return }
+    if #available(iOS 14.0, *) { WidgetCenter.shared.reloadAllTimelines() }
+    if #available(iOS 17.0, *) {
+      let previous = findingUpdate
+      findingUpdate = Task { @MainActor in
+        await previous?.value
+        await refreshActiveFinding()
+        result(nil)
+      }
+    } else {
+      result(nil)
+    }
+  }
+
+  @available(iOS 17.0, *)
+  @MainActor private func refreshActiveFinding() async {
+    guard let snapshot = UserDefaults(suiteName: groupID)?.dictionary(forKey: "parkingSnapshot"),
+          let user = snapshot["userId"] as? String, !user.isEmpty,
+          let vehicle = snapshot["vehicleId"] as? String, !vehicle.isEmpty,
+          let demo = snapshot["isDemo"] as? Bool,
+          WidgetSnapshots.timestampMicros(snapshot["updatedAt"]) != nil else { return }
+    for activity in Activity<ParkingAttributes>.activities {
+      let old = activity.content.state
+      guard activity.attributes.userId == user, activity.attributes.vehicleId == vehicle,
+            activity.attributes.isDemo == demo, old.expiresAt > Date() else { continue }
+      // ActivityKit can publish content back to this process after update returns.
+      // Deduplicate against submitted records, not that lagging content.
+      let location = [activity.id] + ["locationLabel", "floor", "zone", "spot"].map { snapshot[$0] as? String ?? "" }
+      if lastFindingLocation == location { continue }
+      await activity.update(ActivityContent(state: findingState(snapshot, expiresAt: old.expiresAt), staleDate: old.expiresAt))
+      lastFindingLocation = location
+    }
+  }
+
+  @available(iOS 17.0, *)
+  private func findingState(_ args: [String: Any], expiresAt: Date) -> ParkingAttributes.ContentState {
+    let label = String((args["locationLabel"] as? String ?? "").prefix(80))
+    return ParkingAttributes.ContentState(
+      locationLabel: label.isEmpty ? nil : label,
+      floor: String((args["floor"] as? String ?? "").prefix(20)),
+      zone: String((args["zone"] as? String ?? "").prefix(20)),
+      spot: String((args["spot"] as? String ?? "").prefix(20)), expiresAt: expiresAt)
+  }
+
+  func startFinding(_ args: [String: Any], result: @escaping FlutterResult) {
     guard let minutes = args["minutes"] as? Int, [60, 120, 240, 480].contains(minutes) else {
       result(FlutterError(code: "invalid_duration", message: "1·2·4·8시간 중 선택해 주세요.", details: nil)); return
     }
@@ -234,13 +279,25 @@ import app_links
       for activity in Activity<ParkingAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
       if Task.isCancelled { result(false); return }
       let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
-      let state = ParkingAttributes.ContentState(
-        floor: String((args["floor"] as? String ?? "").prefix(20)),
-        zone: String((args["zone"] as? String ?? "").prefix(20)),
-        spot: String((args["spot"] as? String ?? "").prefix(20)), expiresAt: end)
+      // A save can finish while ending the previous activity.
+      let accepted = UserDefaults(suiteName: self.groupID)?.dictionary(forKey: "parkingSnapshot")
+      let sameScope = ["userId", "vehicleId"].allSatisfy {
+        guard let id = args[$0] as? String, !id.isEmpty else { return false }
+        return accepted?[$0] as? String == id
+      } && accepted?["isDemo"] as? Bool == args["isDemo"] as? Bool
+      let current: [String: Any]
+      if let accepted, sameScope, let saved = WidgetSnapshots.timestampMicros(accepted["updatedAt"]),
+         saved >= (WidgetSnapshots.timestampMicros(args["updatedAt"]) ?? .min) {
+        current = accepted
+      } else {
+        current = args
+      }
+      let state = self.findingState(current, expiresAt: end)
       do {
         let activity = try Activity.request(
-          attributes: ParkingAttributes(vehicleName: String((args["vehicleName"] as? String ?? "우리 차").prefix(40))),
+          attributes: ParkingAttributes(vehicleName: String((args["vehicleName"] as? String ?? "우리 차").prefix(40)),
+                                        userId: args["userId"] as? String, vehicleId: args["vehicleId"] as? String,
+                                        isDemo: args["isDemo"] as? Bool),
           content: ActivityContent(state: state, staleDate: end), pushType: nil)
         result(true)
         do { try await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000) }
@@ -252,7 +309,7 @@ import app_links
     }
   }
 
-  private func stopFinding(result: @escaping FlutterResult) {
+  func stopFinding(result: @escaping FlutterResult) {
     findingTask?.cancel()
     findingTask = nil
     if #available(iOS 16.2, *) {

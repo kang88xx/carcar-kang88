@@ -29,5 +29,31 @@ select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle
 select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','F1','바')->>'zone'='바','바 zone saves');
 select pg_temp.assert_true(public.create_parking_record_and_set_latest(:'vehicle','B8','동문')->>'zone'='동문','Off-list labels save');
 select pg_temp.assert_true((select not ('동문'=any(allowed_zones)) from public.apartments where name='옵션 검사'),'Recording leaves apartment presets intact');
+select pg_temp.assert_true(not has_function_privilege('anon', 'public.create_labeled_parking_record(uuid,text,uuid)', 'EXECUTE'), 'Labeled RPC denies anonymous users');
+do $$
+declare
+  v uuid := current_setting('test.options_vehicle')::uuid;
+  k uuid := gen_random_uuid();
+  legacy_key uuid := gen_random_uuid();
+  saved jsonb;
+  invalid text;
+begin
+  saved := public.create_labeled_parking_record(v,'103동 P-27',k);
+  perform pg_temp.assert_true(saved->>'location_label' = '103동 P-27' and saved->>'floor' = saved->>'location_label' and saved->>'zone' = '' and saved->>'spot' = '', 'Labeled location remains readable in legacy floor headline');
+  perform pg_temp.assert_true((select latest_parking_record_id = (saved->>'id')::uuid from public.vehicles where id = v), 'Labeled record updates latest');
+  perform pg_temp.assert_true(public.create_labeled_parking_record(v,'103동 P-27',k) = saved, 'Identical retry returns same record');
+  begin perform public.create_labeled_parking_record(v,'정문 옆',k); raise exception 'Changed label accepted'; exception when invalid_parameter_value then null; end;
+  begin perform public.create_parking_record_and_set_latest(v,'F1','B','','',k); raise exception 'Labeled key accepted for structured record'; exception when invalid_parameter_value then null; end;
+  perform public.create_parking_record_and_set_latest(v,'F1','B','','',legacy_key);
+  begin perform public.create_labeled_parking_record(v,'정문 옆',legacy_key); raise exception 'Structured key accepted for labeled record'; exception when invalid_parameter_value then null; end;
+  perform pg_temp.assert_true(public.create_labeled_parking_record(v,'103동 P-27',k) = saved
+    and (select latest_parking_record_id <> (saved->>'id')::uuid from public.vehicles where id = v), 'Retry preserves newer location');
+  foreach invalid in array array['','  ',E'A\nB',repeat('가',81)] loop
+    begin perform public.create_labeled_parking_record(v,invalid,gen_random_uuid()); raise exception 'Invalid label accepted'; exception when check_violation then null; end;
+  end loop;
+  perform public.create_labeled_parking_record(v,repeat('가',80),gen_random_uuid());
+  perform set_config('request.jwt.claim.sub','60000000-0000-0000-0000-000000000002',true);
+  begin perform public.create_labeled_parking_record(v,'정문 옆',gen_random_uuid()); raise exception 'Nonmember write accepted'; exception when insufficient_privilege then null; end;
+end $$;
 reset role;
 rollback;

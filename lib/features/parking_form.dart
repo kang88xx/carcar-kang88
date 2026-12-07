@@ -34,10 +34,11 @@ class ParkingForm extends StatefulWidget {
 
 class _ParkingFormState extends State<ParkingForm> {
   String? _error, _ocrNotice, _recognizedText;
+  final _location = TextEditingController();
   final _floor = TextEditingController();
   final _zone = TextEditingController();
   final _spot = TextEditingController();
-  bool _directInput = false;
+  bool _structured = false, _directInput = false;
   bool _busy = false, _scanning = false, _dirty = false;
   late final String _vehicleId;
   @override
@@ -51,6 +52,7 @@ class _ParkingFormState extends State<ParkingForm> {
 
   @override
   void dispose() {
+    _location.dispose();
     _floor.dispose();
     _zone.dispose();
     _spot.dispose();
@@ -62,7 +64,7 @@ class _ParkingFormState extends State<ParkingForm> {
     if (!NativeBridge.supportsOcr) {
       setState(
         () => _ocrNotice =
-            '사진 인식은 Android·iPhone 앱에서 사용할 수 있어요. 아래에서 직접 선택해 주세요.',
+            '사진 인식은 Android·iPhone 앱에서 사용할 수 있어요. 주차 위치를 직접 입력해 주세요.',
       );
       return;
     }
@@ -83,6 +85,26 @@ class _ParkingFormState extends State<ParkingForm> {
       if (!mounted) return;
       final vehicle = widget.controller.vehicle;
       if (vehicle == null || vehicle.id != _vehicleId) return;
+      final raw = text.trim();
+      if (!_structured) {
+        final line = raw.replaceAll(RegExp(r'\s+'), ' ');
+        setState(() {
+          _recognizedText = raw;
+          if (line.isEmpty) {
+            _ocrNotice = '글자를 읽지 못했어요. 다시 찍거나 위치를 입력해 주세요.';
+            return;
+          }
+          final previous = _location.text.trim();
+          if (previous.isEmpty) {
+            _location.text = line;
+          } else if (previous != line && !previous.endsWith(' $line')) {
+            _location.text = '$previous $line';
+          }
+          _dirty = true;
+          _ocrNotice = '사진에서 읽은 위치예요. 필요한 부분만 남기고 저장해 주세요.';
+        });
+        return;
+      }
       final suggestion = parseParkingText(
         text,
         floors: vehicle.floors,
@@ -137,12 +159,16 @@ class _ParkingFormState extends State<ParkingForm> {
       setState(() => _error = '선택된 차량이 변경되었어요. 창을 닫고 다시 기록해 주세요.');
       return;
     }
-    final draft = ParkingDraft(
-      floor: _floor.text.trim(),
-      zone: _zone.text.trim(),
-      spot: _spot.text.trim(),
-    );
-    final validation = draft.validate();
+    final draft = _structured
+        ? ParkingDraft(
+            floor: _floor.text.trim(),
+            zone: _zone.text.trim(),
+            spot: _spot.text.trim(),
+          )
+        : ParkingDraft(locationLabel: _location.text.trim());
+    final validation = !_structured && draft.locationLabel.isEmpty
+        ? '주차 위치를 입력해 주세요.'
+        : draft.validate();
     if (validation != null) {
       setState(() => _error = validation);
       return;
@@ -189,6 +215,26 @@ class _ParkingFormState extends State<ParkingForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (!_structured) ...[
+              TextField(
+                controller: _location,
+                enabled: !locked,
+                maxLength: maxLocationLabelLength,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  counterText:
+                      _location.text.runes.length <= maxLocationLabelLength
+                      ? ''
+                      : null,
+                  labelText: '주차 위치',
+                  hintText: '예: 103동 P-27 또는 정문 옆',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                ),
+                onChanged: _edited,
+              ),
+              const SizedBox(height: 12),
+            ],
             Row(
               children: [
                 Expanded(
@@ -228,46 +274,65 @@ class _ParkingFormState extends State<ParkingForm> {
                 children: [SelectableText(_recognizedText!)],
               ),
             Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: Icon(
+                  _structured ? Icons.edit_outlined : Icons.grid_view_rounded,
+                  size: 18,
+                ),
+                label: Text(_structured ? '위치 한 줄로 입력' : '층·구역으로 입력'),
                 onPressed: locked
                     ? null
                     : () {
                         FocusManager.instance.primaryFocus?.unfocus();
-                        setState(() => _directInput = !_directInput);
+                        setState(() {
+                          _structured = !_structured;
+                          _error = null;
+                          _ocrNotice = null;
+                        });
                       },
-                child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
               ),
             ),
-            if (_directInput) ...[
-              _labelField('층수', _floor, locked),
-              const SizedBox(height: 12),
-              _labelField('구역', _zone, locked),
-            ] else ...[
-              _floorChoices(_options(vehicle?.floors ?? [], _floor.text)),
+            if (_structured) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: locked
+                      ? null
+                      : () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          setState(() => _directInput = !_directInput);
+                        },
+                  child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
+                ),
+              ),
+              if (_directInput) ...[
+                _labelField('층수', _floor, locked),
+                const SizedBox(height: 12),
+                _labelField('구역', _zone, locked),
+              ] else ...[
+                _floorChoices(_options(vehicle?.floors ?? [], _floor.text)),
+                const SizedBox(height: 16),
+                _zoneChoices(_options(vehicle?.zones ?? [], _zone.text)),
+              ],
               const SizedBox(height: 16),
-              _zoneChoices(_options(vehicle?.zones ?? [], _zone.text)),
-            ],
-            const SizedBox(height: 16),
-            TextField(
-              controller: _spot,
-              maxLength: 20,
-              enabled: !locked,
-              // iPhone opens digits first and can still switch to letters.
-              // Android's number pad cannot, so it keeps the text keyboard.
-              keyboardType: Theme.of(context).platform == TargetPlatform.iOS
-                  ? const TextInputType.numberWithOptions(signed: true)
-                  : null,
-              decoration: const InputDecoration(
-                labelText: '주차 번호 (선택)',
-                hintText: '예: 24',
-                counterText: '',
+              TextField(
+                controller: _spot,
+                maxLength: 20,
+                enabled: !locked,
+                // iPhone opens digits first and can still switch to letters.
+                // Android's number pad cannot, so it keeps the text keyboard.
+                keyboardType: Theme.of(context).platform == TargetPlatform.iOS
+                    ? const TextInputType.numberWithOptions(signed: true)
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: '주차 번호 (선택)',
+                  hintText: '예: 24',
+                  counterText: '',
+                ),
+                onChanged: _edited,
               ),
-              onChanged: (_) => setState(() {
-                _dirty = true;
-                _error = null;
-              }),
-            ),
+            ],
           ],
         ),
       ),
@@ -296,6 +361,13 @@ class _ParkingFormState extends State<ParkingForm> {
     ],
   );
 
+  void _edited(String _) {
+    setState(() {
+      _dirty = true;
+      _error = null;
+    });
+  }
+
   List<String> _options(List<String> presets, String current) {
     return current.trim().isEmpty || presets.contains(current)
         ? presets
@@ -312,10 +384,7 @@ class _ParkingFormState extends State<ParkingForm> {
       enabled: !locked,
       maxLength: 20,
       decoration: InputDecoration(labelText: label, counterText: ''),
-      onChanged: (_) => setState(() {
-        _dirty = true;
-        _error = null;
-      }),
+      onChanged: _edited,
     );
   }
 

@@ -165,7 +165,7 @@ class MainActivity : FlutterActivity() {
         val builder = Notification.Builder(this, "carcar_finding")
         builder.setSmallIcon(R.drawable.ic_parking_notification)
             .setContentTitle("${snapshot.optString("vehicleName", "우리 차")} 찾기")
-            .setContentText("${snapshot.optString("floor")} · ${snapshot.optString("zone")} ${snapshot.optString("spot")}".trim())
+            .setContentText(snapshot.optString("locationLabel").ifEmpty { "${snapshot.optString("floor")} · ${snapshot.optString("zone")} ${snapshot.optString("spot")}".trim() })
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(null, "표시 종료", stop).build())
@@ -181,6 +181,9 @@ class MainActivity : FlutterActivity() {
             listOf("vehicleName", "floor", "zone", "spot", "updatedAt", "userId", "vehicleId").forEach { key ->
                 result.put(key, (args[key] as? String ?: "").take(100))
             }
+            val label = args["locationLabel"] as? String ?: ""
+            val count = Character.codePointCount(label, 0, label.length).coerceAtMost(80)
+            result.put("locationLabel", label.take(Character.offsetByCodePoints(label, 0, count)))
             result.put("isDemo", args["isDemo"] == true)
             return result
         }

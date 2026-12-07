@@ -36,6 +36,7 @@ private enum WidgetPalette {
 
 private struct ParkingWidgetView: View {
     let entry: ParkingEntry
+    private var freeform: String { value("locationLabel") }
     private var floor: String { value("floor") }
     private var zone: String { value("zone") }
     private var spot: String { value("spot") }
@@ -47,7 +48,7 @@ private struct ParkingWidgetView: View {
     }
 
     private var recordTime: String {
-        guard !floor.isEmpty else { return entry.isDemo ? "체험 · 기록 없음" : "주차 기록 없음" }
+        guard !floor.isEmpty || !freeform.isEmpty else { return entry.isDemo ? "체험 · 기록 없음" : "주차 기록 없음" }
         let prefix = entry.isDemo ? "체험 · " : ""
         guard let raw = entry.snapshot["updatedAt"], !raw.isEmpty else { return prefix + "기록 시각 확인 필요" }
         let parser = ISO8601DateFormatter()
@@ -87,7 +88,13 @@ private struct ParkingWidgetView: View {
             .accessibilityLabel(recordTime)
             .privacySensitive()
 
-            if floor.isEmpty {
+            if !freeform.isEmpty {
+                Text(freeform)
+                    .font(.system(size: 25, weight: .bold, design: .rounded))
+                    .lineLimit(3).minimumScaleFactor(0.65)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .privacySensitive()
+            } else if floor.isEmpty {
                 Text("위치를 기록해 주세요")
                     .font(.system(size: 19, weight: .bold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -161,7 +168,7 @@ struct ParkingLiveWidget: Widget {
                     .font(.title3)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(context.state.floor) · \(context.state.zone) \(context.state.spot)")
+                    Text(context.state.locationLabel ?? "\(context.state.floor) · \(context.state.zone) \(context.state.spot)")
                         .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .privacySensitive()
@@ -197,13 +204,13 @@ struct ParkingLiveWidget: Widget {
                     StopFindingButton(activityID: context.activityID, tint: .white)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.isStale ? "앱에서 최신 위치 확인" : "\(context.state.zone) 구역 · \(context.state.spot)")
+                    Text(context.isStale ? "앱에서 최신 위치 확인" : (context.state.locationLabel ?? "\(context.state.zone) 구역 · \(context.state.spot)"))
                         .lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
                     Image(systemName: "car.fill").accessibilityHidden(true)
-                    Text(context.state.floor).bold().lineLimit(1).minimumScaleFactor(0.7)
+                    Text(context.state.locationLabel ?? context.state.floor).bold().lineLimit(1).minimumScaleFactor(0.7)
                 }.privacySensitive()
             }
               compactTrailing: { EmptyView() }

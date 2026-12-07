@@ -316,6 +316,8 @@ void main() {
         expect(recordLine.map((box) => box.top).toSet(), hasLength(1));
         await tester.tap(record);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('층·구역으로 입력'));
+        await tester.pumpAndSettle();
         expect(find.text('지상'), findsOneWidget);
         expect(find.text('지하'), findsOneWidget);
         expect(find.widgetWithText(ChoiceChip, 'B6'), findsNothing);

@@ -80,6 +80,8 @@ void main() {
     expect(recordButton.hitTestable(), findsOneWidget);
     await tester.tap(recordButton);
     await settle();
+    await tester.tap(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
     if (Platform.isIOS) {
       expect(find.text('지상'), findsOneWidget);
       expect(find.text('지하'), findsOneWidget);

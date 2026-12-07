@@ -754,12 +754,21 @@ class _AppShellState extends State<AppShell> {
         Semantics(
           label: '마지막 주차 위치 ${r.position}',
           excludeSemantics: true,
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [floor, details],
-          ),
+          child: r.locationLabel.isNotEmpty
+              ? Text(
+                  r.locationLabel,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+                )
+              : Wrap(
+                  spacing: 16,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [floor, details],
+                ),
         ),
         if (r.note.isNotEmpty) ...[
           const SizedBox(height: 14),
@@ -918,14 +927,16 @@ class _AppShellState extends State<AppShell> {
                 color: Palette.canvas,
                 shape: BoxShape.circle,
               ),
-              child: Text(
-                r.floor,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  letterSpacing: -.5,
-                ),
-              ),
+              child: r.locationLabel.isNotEmpty
+                  ? const Icon(Icons.location_on_outlined)
+                  : Text(
+                      r.floor,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        letterSpacing: -.5,
+                      ),
+                    ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -933,7 +944,9 @@ class _AppShellState extends State<AppShell> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${zoneLabel(r.zone)}${r.spot.isEmpty ? '' : ' · ${spotLabel(r.spot)}'}',
+                    r.locationLabel.isNotEmpty
+                        ? r.locationLabel
+                        : '${zoneLabel(r.zone)}${r.spot.isEmpty ? '' : ' · ${spotLabel(r.spot)}'}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 15,
@@ -989,7 +1002,7 @@ class _AppShellState extends State<AppShell> {
     final results = c.records
         .where(
           (r) =>
-              '${r.floor} ${r.zone} ${r.spot} ${r.note} ${c.author(r.createdBy)}'
+              '${r.locationLabel} ${r.floor} ${r.zone} ${r.spot} ${r.note} ${c.author(r.createdBy)}'
                   .toLowerCase()
                   .contains(_search.text.toLowerCase()),
         )
@@ -1001,7 +1014,7 @@ class _AppShellState extends State<AppShell> {
           controller: _search,
           decoration: const InputDecoration(
             fillColor: Colors.white,
-            hintText: '층수, 구역, 번호 또는 메모 검색',
+            hintText: '주차 위치 또는 메모 검색',
             prefixIcon: Icon(Icons.search_rounded, color: Palette.muted),
           ),
           onChanged: (_) => setState(() {}),
@@ -1014,7 +1027,7 @@ class _AppShellState extends State<AppShell> {
               title: _search.text.isEmpty ? '아직 기록이 없어요' : '검색한 기록이 없어요',
               description: _search.text.isEmpty
                   ? '주차 위치를 기록하면 이곳에 차례로 쌓여요.'
-                  : '다른 층수나 구역으로 검색해 보세요.',
+                  : '위치에 적힌 다른 글자로 검색해 보세요.',
             ),
           )
         else

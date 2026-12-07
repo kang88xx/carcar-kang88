@@ -106,31 +106,39 @@ class ParkingRecord {
   const ParkingRecord({
     required this.id,
     required this.vehicleId,
-    required this.floor,
-    required this.zone,
+    this.floor = '',
+    this.zone = '',
+    this.locationLabel = '',
     required this.spot,
     required this.note,
     required this.createdBy,
     required this.createdAt,
   });
-  final String id, vehicleId, floor, zone, spot, note, createdBy;
+  final String id, vehicleId, floor, zone, spot, note, createdBy, locationLabel;
   final DateTime createdAt;
-  String get position =>
-      '$floor · ${zoneLabel(zone)}${spot.isEmpty ? '' : ' · ${spotLabel(spot)}'}';
-  factory ParkingRecord.fromJson(Map<String, dynamic> json) => ParkingRecord(
-    id: json['id'] as String,
-    vehicleId: json['vehicle_id'] as String,
-    floor: json['floor'] as String,
-    zone: json['zone'] as String,
-    spot: json['spot'] as String? ?? '',
-    note: json['note'] as String? ?? '',
-    createdBy: json['created_by'] as String? ?? '',
-    createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
-  );
+  String get position => locationLabel.isNotEmpty
+      ? locationLabel
+      : '$floor · ${zoneLabel(zone)}${spot.isEmpty ? '' : ' · ${spotLabel(spot)}'}';
+  factory ParkingRecord.fromJson(Map<String, dynamic> json) {
+    final label = json['location_label'] as String? ?? '';
+    return ParkingRecord(
+      id: json['id'] as String,
+      vehicleId: json['vehicle_id'] as String,
+      locationLabel: label,
+      // Older apps display free-form labels through the floor field.
+      floor: label.isEmpty ? json['floor'] as String : '',
+      zone: json['zone'] as String,
+      spot: json['spot'] as String? ?? '',
+      note: json['note'] as String? ?? '',
+      createdBy: json['created_by'] as String? ?? '',
+      createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
+    );
+  }
   Map<String, dynamic> toJson() => {
     'id': id,
     'vehicle_id': vehicleId,
-    'floor': floor,
+    'location_label': locationLabel,
+    'floor': locationLabel.isNotEmpty ? locationLabel : floor,
     'zone': zone,
     'spot': spot,
     'note': note,
@@ -156,16 +164,34 @@ class FamilyMember {
   );
 }
 
+const maxLocationLabelLength = 80;
+
 class ParkingDraft {
   const ParkingDraft({
-    required this.floor,
-    required this.zone,
+    this.floor = '',
+    this.zone = '',
+    this.locationLabel = '',
     this.spot = '',
     this.note = '',
   });
-  final String floor, zone, spot, note;
-  String get fingerprint => '$floor\u0000$zone\u0000$spot\u0000$note';
+  final String floor, zone, spot, note, locationLabel;
+  String get fingerprint =>
+      '$locationLabel\u0000$floor\u0000$zone\u0000$spot\u0000$note';
   String? validate() {
+    if (locationLabel.isNotEmpty) {
+      if (floor.isNotEmpty ||
+          zone.isNotEmpty ||
+          spot.isNotEmpty ||
+          note.isNotEmpty) {
+        return '주차 위치를 한 줄로 입력해 주세요.';
+      }
+      if (locationLabel.trim() != locationLabel ||
+          locationLabel.runes.length > maxLocationLabelLength ||
+          RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]').hasMatch(locationLabel)) {
+        return '주차 위치는 한 줄로 $maxLocationLabelLength자까지 입력해 주세요.';
+      }
+      return null;
+    }
     if (floor.trim().isEmpty) return '층수를 선택해 주세요.';
     if (zone.trim().isEmpty) return '구역을 선택해 주세요.';
     for (final label in [floor, zone]) {

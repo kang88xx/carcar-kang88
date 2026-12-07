@@ -83,6 +83,8 @@ void main() {
     expect(record.hitTestable(), findsOneWidget);
     await tester.tap(record);
     await settle();
+    await tester.tap(find.text('층·구역으로 입력'));
+    await settle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'B3'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'D'));
     await tester.enterText(find.widgetWithText(TextField, '주차 번호 (선택)'), '52');

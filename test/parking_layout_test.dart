@@ -3,6 +3,7 @@ import 'package:carcar/app/theme.dart';
 import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/models.dart';
 import 'package:carcar/core/repository.dart';
+import 'package:carcar/features/management.dart' show openFinding;
 import 'package:carcar/features/parking_form.dart';
 import 'package:carcar/shared/components.dart';
 import 'package:flutter/material.dart';
@@ -58,6 +59,7 @@ void main() {
     FakeViewPadding padding = const FakeViewPadding(top: 59, bottom: 34),
     bool stallFirstSave = false,
     bool signedIn = false,
+    bool structured = true,
     TargetPlatform platform = TargetPlatform.iOS,
     List<String>? customZones,
   }) async {
@@ -124,11 +126,117 @@ void main() {
     );
     await tester.tap(find.text('기록 열기'));
     await tester.pumpAndSettle();
+    if (structured) {
+      await tester.tap(find.text('층·구역으로 입력'));
+      await tester.pumpAndSettle();
+    }
     return controller;
   }
 
   const pickerChannel = MethodChannel('plugins.flutter.io/image_picker');
   const nativeChannel = MethodChannel('carcar/native');
+
+  List<MethodCall> recordDisplayCalls({String Function()? recognize}) {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(nativeChannel, (call) async {
+          calls.add(call);
+          if (call.method == 'recognizeText') return recognize?.call();
+          if (call.method == 'startFinding') return true;
+          return null;
+        });
+    return calls;
+  }
+
+  Iterable<String> labels(List<MethodCall> calls, String method) => calls
+      .where((c) => c.method == method)
+      .map((c) => c.arguments['locationLabel'] as String);
+
+  testWidgets('one location is enough without choosing a floor or zone', (
+    tester,
+  ) async {
+    final controller = await openForm(tester, structured: false);
+    final calls = recordDisplayCalls();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, '주차 위치'),
+      '103동 정문 옆',
+    );
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(controller.latest!.position, '103동 정문 옆');
+    expect(controller.latest!.floor, isEmpty);
+    expect(controller.latest!.zone, isEmpty);
+    expect(labels(calls, 'updateSnapshot'), isNotEmpty);
+    expect(labels(calls, 'updateSnapshot'), everyElement('103동 정문 옆'));
+    expect(labels(calls, 'startFinding'), isEmpty);
+    final preferences = await SharedPreferences.getInstance();
+    unawaited(
+      openFinding(
+        tester.element(find.byType(Scaffold)),
+        controller,
+        preferences,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('표시 시작'));
+    await tester.tap(find.text('표시 시작'));
+    await tester.pumpAndSettle();
+    expect(labels(calls, 'startFinding'), ['103동 정문 옆']);
+  });
+
+  testWidgets('photos retain unfamiliar markings for review before saving', (
+    tester,
+  ) async {
+    final controller = await openForm(tester, structured: false);
+    final original = controller.latest?.id;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var sign = '103동\nP-27';
+    messenger.setMockMethodCallHandler(
+      pickerChannel,
+      (_) async => '/local/sign.jpg',
+    );
+    final calls = recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, '103동 P-27');
+    sign = '정문 옆';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, '103동 P-27 정문 옆');
+    expect(controller.latest?.id, original);
+    expect(labels(calls, 'updateSnapshot'), isEmpty);
+    expect(labels(calls, 'startFinding'), isEmpty);
+    await tester.enterText(label, '103동 P-27 서문 옆');
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(controller.latest!.position, '103동 P-27 서문 옆');
+    expect(labels(calls, 'updateSnapshot'), isNotEmpty);
+    expect(labels(calls, 'updateSnapshot'), everyElement('103동 P-27 서문 옆'));
+    expect(labels(calls, 'startFinding'), isEmpty);
+  });
+
+  testWidgets('failed freeform save leaves widget and finding untouched', (
+    tester,
+  ) async {
+    final controller = await openForm(
+      tester,
+      structured: false,
+      saveFails: true,
+    );
+    final before = controller.latest?.id;
+    final calls = recordDisplayCalls();
+    await tester.enterText(find.widgetWithText(TextField, '주차 위치'), '동문 P-03');
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('연결을 확인하고 다시 시도해 주세요.'), findsOneWidget);
+    expect(controller.latest?.id, before);
+    expect(labels(calls, 'updateSnapshot'), isEmpty);
+    expect(labels(calls, 'startFinding'), isEmpty);
+  });
 
   testWidgets(
     'camera suggestions outside presets can be edited before saving',

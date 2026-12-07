@@ -223,6 +223,7 @@ class AppController extends ChangeNotifier {
     'userId': repository.userId,
     'vehicleId': vehicle?.id ?? '',
     'vehicleName': vehicle?.name ?? '',
+    'locationLabel': latest?.locationLabel ?? '',
     'floor': latest?.floor ?? '',
     'zone': latest?.zone ?? '',
     'spot': latest?.spot ?? '',

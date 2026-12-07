@@ -67,6 +67,7 @@ struct ParkingActionIntent: AppIntent {
             if let record = record {
                 guard let defaults = UserDefaults(suiteName: WidgetSession.group) else { throw WidgetSession.Failure.storage }
                 var snapshot = defaults.dictionary(forKey: "parkingSnapshot") ?? [:]
+                snapshot.removeValue(forKey: "locationLabel")
                 for field in ["floor", "zone", "spot"] { snapshot[field] = record[field] }
                 snapshot["updatedAt"] = record["created_at"]; snapshot["isDemo"] = false
                 snapshot["userId"] = session["userId"]; snapshot["vehicleId"] = session["vehicleId"]

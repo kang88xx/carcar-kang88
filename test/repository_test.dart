@@ -181,6 +181,22 @@ void main() {
     final vehicle = (await recovered.vehicles()).single;
     expect((await recovered.records(vehicle.id)).first.note, '보존할 메모');
   });
+  test(
+    'a one-line location survives reopening without invented units',
+    () async {
+      final vehicle = (await repository.vehicles()).single;
+      const draft = ParkingDraft(locationLabel: '103동 옆 P-27');
+      final saved = await repository.save(vehicle.id, draft, 'label-key');
+      final reopened = DemoParkingRepository(preferences);
+      await reopened.initialize();
+      final first = (await reopened.records(vehicle.id)).first;
+      expect(first.id, saved.id);
+      expect(first.position, '103동 옆 P-27');
+      expect([first.floor, first.zone, first.spot], ['', '', '']);
+      expect((await reopened.vehicles()).single.latestId, saved.id);
+    },
+  );
+
   test('preset and custom labels persist across restart', () async {
     final vehicle = (await repository.vehicles()).single;
     for (final zone in ['F', '가', '바']) {

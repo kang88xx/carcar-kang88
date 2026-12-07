@@ -37,6 +37,7 @@ const assert = require('node:assert/strict');
     await capture('home-390');
     const bounds = { record: await record.boundingBox() };
     await record.click();
+    await page.getByRole('button', { name: '층·구역으로 입력', exact: true }).click();
     await page.getByRole('button', { name: 'B3', exact: true }).click();
     await page.getByRole('button', { name: 'D', exact: true }).click();
     await capture('form-390');
