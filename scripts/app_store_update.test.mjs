@@ -70,7 +70,15 @@ function world(o = {}) {
   const byId = (collection, id) => collection.find(entry => entry.id === id);
   const json = (data, status = 200) => Response.json({data}, {status});
   const missing = () => Response.json({errors: [{code: 'NOT_FOUND', detail: 'missing'}]}, {status: 404});
+  const appInfo = obj('appInfos', 'info-edit', {state: 'PREPARE_FOR_SUBMISSION'}, {app: rel('apps', A)});
+  const infoLocale = obj('appInfoLocalizations', 'ko-edit', {locale: 'ko', name: '차자리', subtitle: '이전 부제'}, {appInfo: rel('appInfos', appInfo.id)});
   const routes = [
+    ['GET', new RegExp('^/v1/apps/' + A + '/appInfos$'), () => json([appInfo])],
+    ['GET', /^\/v1\/appInfos\/info-edit\/appInfoLocalizations$/, () => json([infoLocale])],
+    ['PATCH', /^\/v1\/appInfoLocalizations\/ko-edit$/, (m, body) => {
+      Object.assign(infoLocale.attributes, body.data.attributes);
+      return json(infoLocale);
+    }],
     ['GET', /^\/v1\/apps\/([^/]+)$/, m => m[1] === A ? json(app) : missing()],
     ['GET', new RegExp(`^/v1/apps/${A}/appStoreVersions$`), () => json(versions)],
     ['GET', /^\/v1\/builds$/, (m, body, url) => json(builds.filter(b => b.attributes.version === url.searchParams.get('filter[version]')))],
@@ -172,7 +180,9 @@ function world(o = {}) {
     calls.push({method, path, body, search: url.search});
     assert.equal(options.redirect, 'error');
     assert.match(options.headers.Authorization, /^Bearer [\w.-]+$/);
-    if (OUT_OF_BOUNDS.test(path) || (method === 'DELETE' && !/^\/v1\/appScreenshots\/[^/]+$/.test(path))
+    const allowedInfoPath = o.appInfo && ((method === 'GET' && (path === '/v1/apps/' + A + '/appInfos' || path === '/v1/appInfos/info-edit/appInfoLocalizations'))
+      || (method === 'PATCH' && path === '/v1/appInfoLocalizations/ko-edit'));
+    if ((OUT_OF_BOUNDS.test(path) && !allowedInfoPath) || (method === 'DELETE' && !/^\/v1\/appScreenshots\/[^/]+$/.test(path))
       || body?.data?.attributes?.canceled !== undefined || (path.startsWith('/v1/apps/') && !path.startsWith('/v1/apps/' + A))) violations.push(method + ' ' + path);
     const intercepted = await o.intercept?.({method, path, body, url});
     if (intercepted) return intercepted;
@@ -190,7 +200,7 @@ function world(o = {}) {
     const set = sets.find(s => s.relationships.appStoreVersionLocalization.data.id === locale?.id && s.attributes.screenshotDisplayType === display);
     return shots.filter(s => s.relationships.appScreenshotSet.data.id === set?.id);
   };
-  return {fetchImpl, calls, violations, written, app, versions, builds, prerelease, locales, reviews, sets, shots, submissions, items, addVersion, live, targetShots,
+  return {fetchImpl, calls, violations, written, app, appInfo, infoLocale, versions, builds, prerelease, locales, reviews, sets, shots, submissions, items, addVersion, live, targetShots,
     target: () => versions.find(v => v.attributes.versionString === VERSION),
     targetLocale: () => locales.find(l => l.relationships.appStoreVersion.data.id === versions.find(v => v.attributes.versionString === VERSION)?.id),
     targetReview: () => reviews.find(r => r.relationships.appStoreVersion.data.id === versions.find(v => v.attributes.versionString === VERSION)?.id)};
@@ -1450,7 +1460,7 @@ test('optional listing updates only the target Korean localization and blocks su
 test('listing draft rejects unrelated fields and oversized text before mutation', async () => {
   await temp('asc-listing-invalid-', async directory => {
     const path = join(directory, 'draft.json');
-    for (const listing of [{subtitle:'Separate app info'}, {name:'Other name'}, {description:'x'.repeat(4001)}, {keywords:'x'.repeat(101)}, {promotionalText:'x'.repeat(171)}, {}]) {
+    for (const listing of [{subtitle:'Separate app info'}, {name:'Other name'}, {description:'x'.repeat(4001)}, {keywords:'x'.repeat(101)}, {keywords:'주'.repeat(34)}, {promotionalText:'x'.repeat(171)}, {}]) {
       await writeFile(path, JSON.stringify({...draftFile, listing}));
       const w=world();
       await assert.rejects(run(w, {...prepareEnv, APP_STORE_UPDATE_DRAFT_PATH:path}), /listing/i);
@@ -1534,4 +1544,46 @@ test('in-review replay validates the requested listing and draft before reportin
     }
     assert.deepEqual(w.written(start),[]);
   });
+});
+
+
+test('release 1.0.4 validates localized title, subtitle, listing and bilingual notes', async () => {
+  const draft = await loadUpdateDraft(fileURLToPath(new URL('../docs/app-store/update-1.0.4.json', import.meta.url)), '1.0.4', '19');
+  assert.equal(draft.appInfo.name, '주디 (주차 어디?) - 주차 위치 기록');
+  assert.equal(draft.appInfo.subtitle, '표지판 촬영과 위젯으로 가족 차 찾기');
+  assert.ok(Buffer.byteLength(draft.listing.keywords, 'utf8') <= 100);
+  assert.match(draft.reviewNotes, /\[English\]/);
+});
+
+test('Korean app info is changed once, verified on readback, and checked again before submit', async () => {
+  await temp('asc-app-info-', async dir => {
+    const path = join(dir, 'draft.json');
+    const appInfo = {name: '주디 (주차 어디?)', subtitle: '표지판 촬영과 위젯'};
+    await writeFile(path, JSON.stringify({...draftFile, appInfo}));
+    const w = world({appInfo: true});
+    const env = {...prepareEnv, APP_STORE_UPDATE_DRAFT_PATH: path};
+    assert.equal((await run(w, env)).koreanAppInfo.matchesDraft, true);
+    assert.deepEqual(w.infoLocale.attributes, {locale: 'ko', ...appInfo});
+    const writes = w.written().length;
+    assert.equal((await run(w, env)).prepared, true);
+    assert.equal(w.written().length, writes);
+    w.infoLocale.attributes.name = '다른 이름';
+    const submit = await run(w, {...env, ...submitEnv});
+    assert.equal(submit.submitted, false);
+    assert.ok(submit.blockers.includes('APP_INFO_DIFFERS_FROM_DRAFT:name'));
+    w.appInfo.attributes.state = 'READY_FOR_DISTRIBUTION';
+    await assert.rejects(run(w, env), /missing or ambiguous/);
+    assert.equal(w.written().length, writes);
+  });
+});
+
+test('name mutation is restricted to the verified Korean localization and requested text', () => {
+  const state = {mode:'prepare', bound:{appInfoLocale:'target', appInfoValues:{name:'주디', subtitle:'가족 차 찾기'}}};
+  const payload = {data:{type:'appInfoLocalizations', id:'target', attributes:{name:'주디'}}};
+  assert.equal(permittedUpdateWrite(state, 'PATCH', '/v1/appInfoLocalizations/target', payload), true);
+  assert.equal(permittedUpdateWrite(state, 'PATCH', '/v1/appInfoLocalizations/other', payload), false);
+  assert.equal(permittedUpdateWrite({...state, mode:'submit'}, 'PATCH', '/v1/appInfoLocalizations/target', payload), false);
+  for (const attributes of [{name:'예전 이름'}, {privacyPolicyUrl:'elsewhere'}, {}]) {
+    assert.equal(permittedUpdateWrite(state, 'PATCH', '/v1/appInfoLocalizations/target', {data:{...payload.data, attributes}}), false);
+  }
 });

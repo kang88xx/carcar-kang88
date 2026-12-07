@@ -3,7 +3,7 @@
 # Inert in this public repository: it has no secrets and the file is not a workflow here.
 #
 # inspect  reads only and always succeeds after a successful read (blockers are listed in the summary).
-# prepare  creates the update version if needed, sets the release text and review notes,
+# prepare  creates the update version if needed, sets its Korean listing, name/subtitle when supplied, and review notes,
 #          attaches the named build, and optionally replaces the Korean screenshots. Safe to run again.
 #          Also works on a version that an unfinished submit left alone in an unsubmitted review submission,
 #          except for screenshots, which Apple locks there (remove the version from the draft submission first).
@@ -98,7 +98,7 @@ jobs:
           fi
           echo "root=store-media/$MEDIA_FOLDER" >> "$GITHUB_OUTPUT"
       - name: Verify approved subtitle before submission
-        if: ${{ inputs.update_subtitle && inputs.mode == 'submit' }}
+        if: ${{ inputs.update_subtitle && inputs.version == '1.0.2' && inputs.mode == 'submit' }}
         env:
           APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -123,7 +123,7 @@ jobs:
           APP_STORE_UPDATE_DIAGNOSTIC_PATH: ${{ runner.temp }}/carcar-appstore-update/diagnostics.json
         run: node scripts/app_store_update.mjs
       - name: Apply or inspect approved Korean subtitle
-        if: ${{ inputs.update_subtitle && inputs.mode != 'submit' }}
+        if: ${{ inputs.update_subtitle && inputs.version == '1.0.2' && inputs.mode != 'submit' }}
         env:
           APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

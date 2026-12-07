@@ -43,8 +43,8 @@ fs.mkdirSync(output, {recursive:true});
     await page.getByText('주차 위치를 입력해 주세요.',{exact:true}).waitFor();
     check('Empty parking form rejects save');
     await page.getByRole('button', { name: '층·구역으로 입력', exact: true }).click();
-    await page.getByRole('button',{name:'B3',exact:true}).click();
-    await page.getByRole('button',{name:'D',exact:true}).click();
+    await page.getByRole('checkbox',{name:'B3',exact:true}).click();
+    await page.getByRole('checkbox',{name:'D',exact:true}).click();
     await enter(page.getByRole('textbox',{name:'주차 번호 (선택)',exact:true}),'52');
     check('Edited parking number stays in the simplified form',
       await page.getByRole('textbox',{name:'주차 번호 (선택)',exact:true}).inputValue() === '52');

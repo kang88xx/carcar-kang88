@@ -1,6 +1,6 @@
 // App Store UPDATE helper for the live carcar app: inspect, prepare, or submit
 // exactly one new iOS version. Bounded on purpose. This file contains no code
-// for pricing, availability, app information, categories, age rating, privacy
+// for pricing, availability, categories, age rating, privacy
 // answers, TestFlight groups or testers, releasing or deleting a version, or
 // cancelling a review submission, and every write is tied to an ID that was
 // first read through the target app.
@@ -100,10 +100,21 @@ export async function loadUpdateDraft(path, version, build) {
     listing = {};
     for (const [key, value] of Object.entries(draft.listing)) {
       check(Object.hasOwn(limits, key) && filled(value) && [...value].length <= limits[key], 'Invalid listing field: ' + key);
+      if (key === 'keywords') check(Buffer.byteLength(normalize(value), 'utf8') <= 100, 'Listing keywords exceed 100 UTF-8 bytes.');
       listing[key] = normalize(value);
     }
   }
-  return {whatsNew: normalize(whatsNew), reviewNotes: normalize(reviewNotes), ...(listing ? {listing} : {})};
+  const appInfo = draft.appInfo;
+  if (appInfo !== undefined) {
+    check(appInfo && typeof appInfo === 'object' && !Array.isArray(appInfo)
+      && Object.keys(appInfo).sort().join() === 'name,subtitle', 'App info requires only a Korean name and subtitle.');
+    for (const key of ['name', 'subtitle']) {
+      const value = appInfo[key];
+      check(filled(value) && value === value.trim() && !/[\u0000-\u001f\u007f]/.test(value)
+        && [...value].length <= 30 && (key !== 'name' || [...value].length >= 2), 'Invalid Korean app info ' + key + '.');
+    }
+  }
+  return {whatsNew: normalize(whatsNew), reviewNotes: normalize(reviewNotes), ...(listing ? {listing} : {}), ...(appInfo ? {appInfo} : {})};
 }
 
 /** manifest.json: {devices: [{deviceFamily: 'iphone'|'ipad', screenshots: [{file, width, height, hasAlpha, sha256}]}]}.
@@ -174,6 +185,9 @@ export function permittedUpdateWrite({mode, target, bound}, method, pathname, bo
     if (method === 'PATCH' && at('/v1/appStoreVersions/', bound.version, '/relationships/build')) return data?.type === 'builds' && Boolean(bound.build) && data.id === bound.build;
     if (method === 'PATCH' && at('/v1/appStoreVersionLocalizations/', bound.localization)) return data?.type === 'appStoreVersionLocalizations' && data.id === bound.localization && !data.relationships
       && keys.length > 0 && keys.every(key => key === 'whatsNew' || bound.listingFields?.has(key));
+    if (method === 'PATCH' && at('/v1/appInfoLocalizations/', bound.appInfoLocale)) return data?.type === 'appInfoLocalizations'
+      && data.id === bound.appInfoLocale && !data.relationships && keys.length > 0
+      && keys.every(key => ['name', 'subtitle'].includes(key) && data.attributes[key] === bound.appInfoValues?.[key]);
     if (method === 'POST' && pathname === '/v1/appStoreReviewDetails') return Boolean(bound.version) && links.appStoreVersion?.data?.id === bound.version;
     if (method === 'PATCH' && at('/v1/appStoreReviewDetails/', bound.review)) return keys.join() === 'notes';
     if (method === 'POST' && pathname === '/v1/appScreenshotSets') return Boolean(bound.localization) && links.appStoreVersionLocalization?.data?.id === bound.localization;
@@ -303,7 +317,24 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
   const attachedBuildOf = v => get('/v1/appStoreVersions/' + v.id + '/build', 'builds', true);
 
   /** One complete GET-only reading of everything this helper depends on. */
-  async function snapshot() {
+  // Apple associates editable app information with the app, independently of
+  // the version localization containing description, keywords and screenshots.
+  async function koreanAppInfo() {
+    const infos = await list('/v1/apps/' + APP_ID + '/appInfos?include=app&limit=200', 'appInfos');
+    for (const info of infos) relation(info, 'app', 'apps', APP_ID);
+    const active = infos.filter(info => ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', ...IN_REVIEW_STATES]
+      .includes(info.attributes?.state ?? versionState(info)));
+    if (active.length !== 1) return null;
+    const info = active[0];
+    const localized = (await list('/v1/appInfos/' + info.id + '/appInfoLocalizations?limit=200', 'appInfoLocalizations'))
+      .filter(l => l.attributes?.locale === LOCALE);
+    if (localized.length !== 1) return null;
+    const locale = localized[0];
+    if (locale.relationships?.appInfo) relation(locale, 'appInfo', 'appInfos', info.id);
+    return {id: locale.id, state: info.attributes?.state ?? versionState(info), name: locale.attributes.name, subtitle: locale.attributes.subtitle};
+  }
+
+  async function snapshot(draft) {
     const app = await get('/v1/apps/' + APP_ID, 'apps');
     check(app.id === APP_ID && app.attributes?.bundleId === BUNDLE, 'Unexpected app identity.');
     const versions = await iosVersions();
@@ -362,7 +393,8 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
           versionId: entryItem.relationships?.appStoreVersion?.data?.id ?? null,
           otherContent: Object.entries(entryItem.relationships ?? {}).some(([key, value]) => key !== 'appStoreVersion' && value?.data != null)}))});
     }
-    return {app, versions, live, allLive, targetVersion, candidates, targetBuild, attached, locales, review, sets, liveSets,
+    const appInfo = targetVersion && draft?.appInfo ? await koreanAppInfo() : null;
+    return {app, appInfo, versions, live, allLive, targetVersion, candidates, targetBuild, attached, locales, review, sets, liveSets,
       submissions, completedSubmissions: allSubmissions.length - open.length};
   }
 
@@ -439,6 +471,12 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
       if (!RELEASE_TYPES.includes(v.attributes?.releaseType)) found.push('RELEASE_TYPE_NOT_SET');
       // Only prepare changes the setting; inspect and submit stop when it is not the one asked for.
       else if (release !== 'KEEP' && v.attributes.releaseType !== release) found.push('RELEASE_TYPE_DIFFERS_FROM_INPUT:' + v.attributes.releaseType);
+      if (draft?.appInfo) {
+        if (!s.appInfo) found.push('KOREAN_APP_INFO_MISSING_OR_AMBIGUOUS');
+        else for (const [key, value] of Object.entries(draft.appInfo)) {
+          if (s.appInfo[key] !== value) found.push('APP_INFO_DIFFERS_FROM_DRAFT:' + key);
+        }
+      }
       if (!filled(v.attributes?.copyright)) found.push('COPYRIGHT_MISSING');
       if (!s.attached) found.push('BUILD_NOT_ATTACHED');
       else if (s.attached.id !== s.targetBuild?.build.id) found.push('ATTACHED_BUILD_IS_NOT_TARGET');
@@ -480,6 +518,8 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
         copyrightPresent: filled(s.targetVersion?.attributes?.copyright), attachedBuild: buildFacts(s.attached)},
       targetBuild: {found: Boolean(s.targetBuild), buildsWithThisNumber: s.candidates.length, ...(buildFacts(s.targetBuild?.build) ?? {}),
         preReleaseVersion: s.targetBuild?.prerelease.attributes?.version ?? null},
+      ...(draft?.appInfo ? {koreanAppInfo: s.appInfo ? {...s.appInfo,
+        matchesDraft: Object.entries(draft.appInfo).every(([key, value]) => s.appInfo[key] === value)} : null} : {}),
       localizations: s.locales.map(l => ({id: l.id, locale: l.attributes?.locale ?? null, whatsNewPresent: filled(l.attributes?.whatsNew),
         listingExpected: Object.keys(draft?.listing ?? {}),
         listingMatchesDraft: draft?.listing && l.attributes?.locale === LOCALE ? Object.entries(draft.listing).every(([key, value]) => sameText(l.attributes?.[key], value)) : null,
@@ -532,6 +572,20 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
       check(verified.attributes?.releaseType === release, 'Release setting readback mismatch.');
     }
     bound.version = version.id;
+    if (draft.appInfo) {
+      const locale = await koreanAppInfo();
+      check(locale, 'Korean app info of the update is missing or ambiguous.');
+      const changes = Object.fromEntries(Object.entries(draft.appInfo).filter(([key, value]) => locale[key] !== value));
+      if (Object.keys(changes).length) {
+        check(state !== 'READY_FOR_REVIEW' && locale.state === 'PREPARE_FOR_SUBMISSION', 'Korean app info is locked.');
+        bound.appInfoLocale = locale.id;
+        bound.appInfoValues = draft.appInfo;
+        await request('/v1/appInfoLocalizations/' + locale.id, 'PATCH', {data: {type: 'appInfoLocalizations', id: locale.id, attributes: changes}});
+        const verified = await koreanAppInfo();
+        check(verified?.id === locale.id && Object.entries(draft.appInfo).every(([key, value]) => verified[key] === value),
+          'Korean app info readback mismatch.');
+      }
+    }
 
     const korean = (await localizationsOf(version)).filter(l => l.attributes?.locale === LOCALE);
     check(korean.length === 1, 'Korean localization of the new version is missing; nothing is created implicitly.');
@@ -592,7 +646,7 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
     // submission, so nothing is attempted there; a difference is only reported.
     if (media && !draftItem) await replaceScreenshots(korean[0], media);
 
-    const after = await snapshot();
+    const after = await snapshot(draft);
     describe(after, draft);
     const remaining = readiness(after, draft);
     if (draftItem && remaining.some(blocker => blocker.startsWith('SCREENSHOTS_'))) notes.push('SCREENSHOTS_NOT_EDITABLE_IN_A_REVIEW_SUBMISSION');
@@ -743,7 +797,7 @@ export async function updateAppStore(env, fetchImpl = fetch, options = {}) {
       try { expectedMedia = await loadUpdateMedia(config.mediaRoot); }
       catch (error) { if (mode !== 'inspect') throw error; summary.mediaError = error instanceof UpdateError ? error.message : 'Screenshot folder could not be read.'; }
     }
-    const s = await snapshot();
+    const s = await snapshot(draft);
     describe(s, draft);
     // Test seam, unused by the command line: sends requests through the same gate as every other request.
     if (options.probe) await options.probe(request);
