@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import CoreImage
 import Vision
 import WidgetKit
 import ActivityKit
@@ -196,17 +197,8 @@ import app_links
       result(FlutterError(code: "image_missing", message: "사진을 다시 선택해 주세요.", details: nil)); return
     }
     DispatchQueue.global(qos: .userInitiated).async {
-      let request = VNRecognizeTextRequest()
-      request.recognitionLevel = .accurate
-      request.usesLanguageCorrection = false
       do {
-        let supported: [String]
-        if #available(iOS 15.0, *) { supported = try request.supportedRecognitionLanguages() }
-        else { supported = try VNRecognizeTextRequest.supportedRecognitionLanguages(for: .accurate, revision: request.revision) }
-        request.recognitionLanguages = ["ko-KR", "en-US"].filter { supported.contains($0) }
-        let handler = VNImageRequestHandler(url: URL(fileURLWithPath: path), options: [:])
-        try handler.perform([request])
-        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        let text = try Self.parkingText(at: URL(fileURLWithPath: path))
         DispatchQueue.main.async { result(text) }
       } catch {
         DispatchQueue.main.async {
@@ -214,6 +206,25 @@ import app_links
         }
       }
     }
+  }
+
+  private static func parkingText(at url: URL) throws -> String {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    let supported = try request.supportedRecognitionLanguages()
+    request.recognitionLanguages = ["ko-KR", "en-US"].filter { supported.contains($0) }
+    func read(_ handler: VNImageRequestHandler) throws -> String {
+      try handler.perform([request])
+      return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+    let original = try read(VNImageRequestHandler(url: url, options: [:]))
+    guard original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
+          image.extent.width * image.extent.height <= 12_000_000 else { return original }
+    // Vision sometimes misses white Korean lettering on a dark pillar.
+    let inverted = image.applyingFilter("CIColorInvert")
+    return (try? read(VNImageRequestHandler(ciImage: inverted, options: [:]))) ?? original
   }
 
   func updateSnapshot(_ args: [String: Any], result: @escaping FlutterResult) {

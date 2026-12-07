@@ -118,13 +118,26 @@ class ParkingRecord {
   final DateTime createdAt;
   String? get floorForIcon {
     if (locationLabel.isEmpty) return floor;
-    // A pillar/row code such as “기둥 B2” can look exactly like a floor.
-    final explicitCode = RegExp(
-      r'(?:기둥|열|번호|구역)\s*[:#-]?\s*[BF]\d{1,2}(?![A-Z0-9])|'
-      r'[BF]\d{1,2}\s*(?:기둥|번|열|구역)|[BF]\d{1,2}[-/]\d+',
-      caseSensitive: false,
+    var text = _normalizeParkingText(locationLabel);
+    // Comparisons, uncertain statements and numeric ranges are unsafe on a
+    // launcher icon where there is no space to show their context.
+    if (RegExp(
+      r'[?~∼↔→]|아님|아닌|아니|말고|제외|대신|사이|'
+      r'\d\s*(?:층|F)?\s*[-/,]\s*\d{1,2}\s*(?:층|F)',
+    ).hasMatch(text)) {
+      return null;
+    }
+    // Korean particles can join two different floors into one written word.
+    text = text.replaceAllMapped(
+      RegExp(r'([0-9층F])(?:이랑|에서|부터|까지|와|과|랑|은|는|에|의)(?=\s|[BF0-9]|지하|지상|$)'),
+      (match) => '${match[1]} ',
     );
-    return parseParkingText(locationLabel.replaceAll(explicitCode, ' ')).floor;
+    // A pillar or row code such as “기둥 B2” is not evidence of a floor.
+    final explicitCode = RegExp(
+      r'(?:기둥|열|번호|구역)\s*[:#-]?\s*[BF]\s*-?\s*\d{1,2}(?![A-Z0-9])|'
+      r'[BF]\s*-?\s*\d{1,2}\s*(?:기둥|번|열|구역)|[BF]\d{1,2}[-/]\d+',
+    );
+    return parseParkingText(text.replaceAll(explicitCode, ' ')).floor;
   }
 
   String get position => locationLabel.isNotEmpty
@@ -230,18 +243,21 @@ class OcrSuggestion {
   bool get found => floor != null || zone != null || spot != null;
 }
 
+String _normalizeParkingText(String text) => text
+    .replaceAllMapped(
+      RegExp(r'[！-～]'),
+      (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xfee0),
+    )
+    .replaceAll('　', ' ')
+    .toUpperCase()
+    .replaceAll(RegExp('[–—−]'), '-');
+
 OcrSuggestion parseParkingText(
   String text, {
   List<String> floors = defaultFloors,
   List<String> zones = defaultZones,
 }) {
-  var remaining = text
-      .replaceAllMapped(
-        RegExp(r'[！-～]'),
-        (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xfee0),
-      )
-      .toUpperCase()
-      .replaceAll(RegExp('[–—−]'), '-');
+  var remaining = _normalizeParkingText(text);
   final floorCandidates = <String>{};
   final zoneCandidates = <String>{};
   final spots = <String>{};
