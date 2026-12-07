@@ -12,8 +12,8 @@ function environment(hash, clipboard) {
   const navigations = [];
   const document = { getElementById: id => elements.get(id) };
   const location = { hash, search: `?invite_code=${code}`, assign: url => navigations.push(url) };
-  mountInvite({ document, location, clipboard });
-  return { elements, navigations, location };
+  const refresh = mountInvite({ document, location, clipboard });
+  return { elements, navigations, location, refresh };
 }
 test('canonical fragment maps exactly to the app deep link', () => {
   assert.equal(parseInviteCode(`#invite_code=${code}`), code);
@@ -40,10 +40,35 @@ test('query-only or hostile input leaves both actions disabled and code empty', 
     assert.equal(elements.get('copy-code').disabled, true);
     assert.equal(elements.get('invite-code').value, '');
     assert.equal(elements.get('code-area').hidden, true);
+    elements.get('open-app').handlers.click?.();
     assert.deepEqual(navigations, []);
-    assert.deepEqual(elements.get('open-app').handlers, {});
     assert.ok(!elements.get('status').textContent.includes('<img'));
   }
+});
+test('replacing or removing the fragment updates the displayed code and both actions', async () => {
+  const copied = [];
+  const { elements, navigations, location, refresh } = environment('', {
+    writeText: async value => copied.push(value),
+  });
+  location.hash = `#invite_code=${code}`;
+  refresh();
+  assert.equal(elements.get('invite-code').value, code);
+  const nextCode = 'ab'.repeat(24);
+  location.hash = `#invite_code=${nextCode}`;
+  refresh();
+  assert.equal(elements.get('invite-code').value, nextCode);
+  elements.get('open-app').handlers.click();
+  await elements.get('copy-code').handlers.click();
+  location.hash = '';
+  refresh();
+  assert.equal(elements.get('invite-code').value, '');
+  assert.equal(elements.get('code-area').hidden, true);
+  assert.equal(elements.get('open-app').disabled, true);
+  assert.equal(elements.get('copy-code').disabled, true);
+  elements.get('open-app').handlers.click();
+  await elements.get('copy-code').handlers.click();
+  assert.deepEqual(navigations, [appInviteUrl(nextCode)]);
+  assert.deepEqual(copied, [nextCode]);
 });
 test('copies only the raw code and does not launch or redeem the invitation', async () => {
   const copied = [];
