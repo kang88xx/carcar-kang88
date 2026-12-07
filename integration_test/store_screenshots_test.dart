@@ -20,6 +20,9 @@ void main() {
     expect(RegExp(r'^[0-9A-F-]{36}$').hasMatch(device), isTrue);
     expect(const String.fromEnvironment('SUPABASE_URL'), isEmpty);
     expect(const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY'), isEmpty);
+    const verifyWidget = bool.fromEnvironment('CARCAR_STORE_RENDER_WIDGET');
+    final widgetReady = File('${Directory.systemTemp.path}/store-widget-ready');
+    if (verifyWidget && await widgetReady.exists()) await widgetReady.delete();
 
     Future<void> settle() => tester.pumpAndSettle(
       const Duration(milliseconds: 100),
@@ -76,6 +79,13 @@ void main() {
     await tap(find.text('우리 가족').last);
     expect(find.text('가족 · 예시'), findsOneWidget);
     await capture('05-family');
+    if (verifyWidget) {
+      final deadline = DateTime.now().add(const Duration(seconds: 35));
+      while (!await widgetReady.exists() && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      expect(await widgetReady.readAsString(), label);
+    }
     binding.reportData = {
       'localDemoSaveVerified': true,
       'savedPosition': label,

@@ -58,6 +58,7 @@ for family, model, width, height in devices:
         args = ['flutter','drive','--no-pub','-d',udid,
                 '--target=integration_test/store_screenshots_test.dart','--driver=test_driver/native_qa_driver.dart',
                 '--dart-define=CARCAR_STORE_SIMULATOR=true','--dart-define=CARCAR_STORE_DEVICE_ID='+udid,
+                '--dart-define=CARCAR_STORE_RENDER_WIDGET='+str(family == 'ipad').lower(),
                 '--dart-define=SUPABASE_URL=','--dart-define=SUPABASE_PUBLISHABLE_KEY=']
         proc = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         captured = {}

@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -16,10 +17,23 @@ def render_widget(device, output):
     group = 'group.com.kang88.carcar'
     container = Path(xcrun('simctl', 'get_app_container', device, 'com.kang88.carcar', group))
     preferences = container / 'Library' / 'Preferences' / f'{group}.plist'
-    snapshot = plistlib.loads(preferences.read_bytes()).get('parkingSnapshot', {})
-    label = snapshot.get('locationLabel')
-    if snapshot.get('isDemo') is not True or not isinstance(label, str) or not label.strip():
+    # cfprefsd persists the suite asynchronously after UserDefaults.set returns.
+    start = time.monotonic()
+    deadline = start + 25
+    while time.monotonic() < deadline:
+        snapshot = (plistlib.loads(preferences.read_bytes()).get('parkingSnapshot', {})
+                    if preferences.is_file() else {})
+        label = snapshot.get('locationLabel')
+        if snapshot.get('isDemo') is True and isinstance(label, str) and label.strip():
+            break
+        if time.monotonic() - start < .25:
+            print(f'Waiting for App Group plist (file={preferences.is_file()}, '
+                  f'demo={snapshot.get("isDemo") is True}, snapshot={bool(snapshot)}, '
+                  f'floor={bool(snapshot.get("floor"))}, label={bool(label)})', file=sys.stderr)
+        time.sleep(.25)
+    else:
         raise ValueError('Widget must contain a saved demo location')
+    print(f'Confirmed demo App Group value after {time.monotonic()-start:.2f}s', file=sys.stderr)
     view_path = Path('ios/ParkingWidget/ParkingWidget.swift')
     source = view_path.read_text()
     # Compile the actual entry, palette and view; the timeline provider uses App
@@ -53,6 +67,8 @@ def render_widget(device, output):
         subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-parse-as-library','-sdk',sdk,'-target',f'{arch}-apple-ios17.0-simulator',
                         str(work/'Render.swift'),'-o',str(work/'render')],check=True)
         xcrun('simctl','spawn',device,str(work/'render'),str(work/'snapshot.json'),str(output))
+    data_container = Path(xcrun('simctl','get_app_container',device,'com.kang88.carcar','data'))
+    (data_container/'tmp'/'store-widget-ready').write_text(label)
     return {'file':output.name,'savedPosition':label,'captureSource':'production widget SwiftUI view rendered with its saved App Group snapshot',
             'sourceSHA256':hashlib.sha256(view_path.read_bytes()).hexdigest(),
             'sha256':hashlib.sha256(output.read_bytes()).hexdigest()}
