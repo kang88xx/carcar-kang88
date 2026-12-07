@@ -1,5 +1,13 @@
 # App Store 등록 작업 인계 · 2026-11-08
 
+## 2026-12-07 · iOS 1.0.4 (18) TestFlight 내부 배포
+
+위젯의 주차 기록 버튼에서 표지판을 촬영하고, 설정 밖의 층·구역도 확인한 뒤 저장할 수 있는 빌드다. 제품 소스는 `aa3a511`, 비공개 배포 소스는 `c8a9851`이다. 로컬 Flutter 테스트 384개 통과·4개 선택 검사 건너뜀, 분석 문제 0개를 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/47789831455)
+
+Apple 빌드 ID는 `97f010d6-6d71-46eb-a234-2a15da260a7c`이다. Apple 처리 상태 `VALID`, 만료 전, ‘차자리 내부 테스트’ 그룹의 빌드 목록과 기존 테스터 소속, `ready=true`를 확인했다. 배포 범위는 TestFlight 내부 테스트다. [그룹 연결 확인](https://github.com/kang88xx/60base-mobile-build/actions/runs/47791351229)
+
+운영 DB에 `custom_parking_labels` 마이그레이션을 적용했다. 운영 이력 버전은 `20261207092122`이다. 저장 함수 본문과 로컬 검증본의 일치, 회원 역할 실행 권한, 익명 실행 차단, 주차 이력 RLS 활성 상태를 재조회했다.
+
 ## 2026-11-20 · iOS 1.0.3 (17) 심사 제출
 
 Apple이 11월 20일 오전 1시 57분(한국 시각) 버전과 제출 상태를 모두 `WAITING_FOR_REVIEW`로 반환했다. 차단 항목은 0개다. 기존 출시 설정인 `AFTER_APPROVAL`을 유지했고, 제출 당시 한국 App Store 공개 버전은 1.0.2였다. [심사 제출과 Apple 응답](https://github.com/kang88xx/60base-mobile-build/actions/runs/44571911092)
