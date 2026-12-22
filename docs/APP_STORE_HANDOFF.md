@@ -1,5 +1,11 @@
 # App Store 등록 작업 인계 · 2026-11-08
 
+## 2026-12-23 · iOS 1.0.5 (21) TestFlight 내부 배포
+
+주차 기둥 팔레트 개편과 실사용 결함 수정 빌드다(세부는 `DESIGN.md`의 2026-12-23 절과 `docs/DECISIONS.md`). 버전은 1.0.5 그대로, 빌드 번호만 21로 올렸다. 제품 소스는 `51b557e`, 비공개 배포 소스는 `3935fba`(브랜치 `release/carcar-redesign-20261223`)이다. 로컬 Flutter 테스트 427개 통과·22개 선택 검사 건너뜀, 분석 문제 0개, iOS 시뮬레이터 빌드 성공을 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/51197032450)
+
+Apple 처리 `VALID`(2026-12-22T23:35Z 확인) 후 내부 그룹 '차자리 내부 테스트'에 빌드만 연결했다(테스터·그룹 설정 변경 없음). 첫 연결 시도는 Apple 처리 중이라 거절됐고 다시 시도해 성공했다. [그룹 연결](https://github.com/kang88xx/60base-mobile-build/actions/runs/51199045808) 영수증은 `~/.local/share/carcar-release/redesign-20261223-receipts/`. 실기기 카메라·위젯·Live Activity 색과 Android는 미확인이고, App Store 스크린샷은 이전 디자인이다.
+
 ## 2026-12-23 · iOS 1.0.5 (20) TestFlight 내부 배포
 
 표지판을 촬영하면 사진의 모든 글자 대신 표지판 줄만 위치 칸에 채우고, 읽힌 다른 줄은 눌러서 더하거나 빼는 빌드다. App Store에 1.0.4가 공개되어 있어 버전을 1.0.5로 올렸다. 제품 소스는 `af80d3e`, 비공개 배포 소스는 `117e090`이다. 로컬 Flutter 테스트 409개 통과·4개 선택 검사 건너뜀, 분석 문제 0개를 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/51089381820)
