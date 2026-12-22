@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,7 +54,71 @@ class AppController extends ChangeNotifier {
   bool get isOwner => vehicle?.ownerId == repository.userId;
   String author(String id) =>
       members.where((m) => m.id == id).firstOrNull?.name ?? '이전 구성원';
+
+  /// What this account last saw on this device. A parking garage often has
+  /// no signal, and that is exactly where the location is needed: it is shown
+  /// from here until the server answers, and the server's answer replaces it.
+  static const lastSeenKey = 'carcar.last_seen.v1';
+
+  void _restoreLastSeen() {
+    if (isDemo) return;
+    try {
+      final stored = preferences?.getString(lastSeenKey);
+      if (stored == null) return;
+      final data = jsonDecode(stored) as Map<String, dynamic>;
+      if (data['userId'] != repository.userId) return;
+      final seen = Vehicle.fromJson(
+        Map<String, dynamic>.from(data['vehicle'] as Map),
+      );
+      final seenRecords = [
+        for (final record in data['records'] as List)
+          ParkingRecord.fromJson(Map<String, dynamic>.from(record as Map)),
+      ];
+      final seenMembers = [
+        for (final member in data['members'] as List)
+          FamilyMember(
+            id: (member as Map)['id'] as String,
+            name: member['name'] as String,
+            owner: member['owner'] as bool,
+          ),
+      ];
+      vehicles = [seen];
+      selectedId = seen.id;
+      records = seenRecords;
+      members = seenMembers;
+    } on Object {
+      // An unreadable copy is ignored; the server load decides what is shown.
+    }
+  }
+
+  void _rememberLastSeen() {
+    final prefs = preferences;
+    // A controller that was replaced must not touch the next account's copy.
+    if (prefs == null || isDemo || _disposed) return;
+    final current = vehicle;
+    final Future<bool> write;
+    if (current == null) {
+      write = prefs.remove(lastSeenKey);
+    } else {
+      write = prefs.setString(
+        lastSeenKey,
+        jsonEncode({
+          'userId': repository.userId,
+          'vehicle': current.toJson(),
+          'records': [for (final r in records.take(30)) r.toJson()],
+          'members': [
+            for (final m in members)
+              {'id': m.id, 'name': m.name, 'owner': m.owner},
+          ],
+        }),
+      );
+    }
+    // The copy is a convenience; failing to keep it never fails a load or save.
+    unawaited(write.catchError((Object _) => false));
+  }
+
   Future<void> initialize() async {
+    _restoreLastSeen();
     repository.watch(
       () => _refreshTimer ??= Timer(const Duration(milliseconds: 300), () {
         _refreshTimer = null;
@@ -92,6 +157,7 @@ class AppController extends ChangeNotifier {
       members = newMembers;
       error = null;
       lastSynced = DateTime.now();
+      _rememberLastSeen();
       await _syncSnapshot();
     } on Object catch (e) {
       if (_disposed || generation != _generation) return;
@@ -102,6 +168,7 @@ class AppController extends ChangeNotifier {
         records = [];
         members = [];
         selectedId = null;
+        _rememberLastSeen();
         await _syncSnapshot();
       }
     } finally {
@@ -152,6 +219,10 @@ class AppController extends ChangeNotifier {
       _pendingFingerprint = null;
       _pendingKey = null;
       if (selectedId == current.id) {
+        // A load that started before this save must not put its older list
+        // back over the record the server just confirmed.
+        _generation++;
+        loading = false;
         records = [record, ...records.where((r) => r.id != record.id)];
         vehicles = vehicles
             .map(
@@ -160,6 +231,7 @@ class AppController extends ChangeNotifier {
             .toList();
         error = null;
         lastSynced = DateTime.now();
+        _rememberLastSeen();
         await _syncSnapshot();
       }
       unawaited(refresh());
@@ -171,6 +243,7 @@ class AppController extends ChangeNotifier {
         members = [];
         selectedId = null;
         error = friendlyError(failure);
+        _rememberLastSeen();
         await _syncSnapshot();
       }
       rethrow;
@@ -187,18 +260,67 @@ class AppController extends ChangeNotifier {
     String nickname,
   ) async {
     if (_disposed) throw const AppException('로그인 상태가 바뀌었어요. 다시 시도해 주세요.');
-    final id = await repository.createVehicle(
-      apartment.trim(),
-      plate.trim(),
-      name.trim(),
-      nickname.trim(),
-    );
+    final String id;
+    try {
+      id = await repository.createVehicle(
+        apartment.trim(),
+        plate.trim(),
+        name.trim(),
+        nickname.trim(),
+      );
+    } on Object catch (failure) {
+      // Only the same plate means the first attempt went through; a car
+      // connected elsewhere is not the one being registered here.
+      String bare(String value) => value.replaceAll(RegExp(r'\s'), '');
+      if (friendlyError(failure).contains('이미 연결된 차량') &&
+          await _alreadyConnected() &&
+          bare(vehicle!.plate) == bare(plate)) {
+        return;
+      }
+      rethrow;
+    }
     await refresh(select: id);
+  }
+
+  /// Once the server confirms leaving, nothing of that car stays on this
+  /// device, even when the reload that follows cannot reach the server.
+  Future<void> leave() async {
+    final current = vehicle;
+    if (current == null) return;
+    await repository.leave(current.id);
+    if (_disposed) return;
+    _generation++;
+    loading = false;
+    vehicles = vehicles.where((v) => v.id != current.id).toList();
+    selectedId = vehicles.firstOrNull?.id;
+    records = [];
+    members = [];
+    _rememberLastSeen();
+    notifyListeners();
+    await _syncSnapshot();
+  }
+
+  /// The server can finish a registration or a join whose answer never
+  /// arrived. The retry is then refused as a duplicate although the car is
+  /// connected, so a refusal is checked against what the server now holds.
+  Future<bool> _alreadyConnected() async {
+    await refresh();
+    return !_disposed && error == null && vehicle != null;
   }
 
   Future<void> join(String code) async {
     if (_disposed) throw const AppException('로그인 상태가 바뀌었어요. 다시 시도해 주세요.');
-    final id = await repository.join(code);
+    final outside = vehicle == null;
+    String? id;
+    try {
+      id = await repository.join(code);
+    } on AppException catch (failure) {
+      final answered =
+          failure is InvalidInviteException ||
+          failure.message.contains('이미 연결된 차량');
+      // A car that was already here before this attempt proves nothing.
+      if (!(answered && outside && await _alreadyConnected())) rethrow;
+    }
     // The server names a joiner without a profile '가족'. Only after it has
     // confirmed the membership, replace that placeholder with the sign-in
     // account name; a name the member chose is never overwritten, and a

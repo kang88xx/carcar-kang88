@@ -265,6 +265,8 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
     try {
       await Future.wait([
         NativeBridge.clearSnapshot(),
+        // The copy the app keeps for a garage without signal goes with it.
+        widget.preferences.remove(AppController.lastSeenKey),
         NativeBridge.disablePush(),
         if (resetIcon) NativeBridge.syncLauncherIcon(null),
       ]).timeout(const Duration(seconds: 5));

@@ -5,6 +5,7 @@ import 'package:carcar/app/theme.dart';
 import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/models.dart';
 import 'package:carcar/core/repository.dart';
+import 'package:carcar/core/widget_links.dart';
 import 'package:carcar/features/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -175,6 +176,363 @@ void main() {
     createdBy: authorId,
     createdAt: createdAt ?? recordedAt,
   );
+  ParkingRecord written(String id, String label, {int hoursAgo = 1}) =>
+      ParkingRecord(
+        id: id,
+        vehicleId: 'demo-car',
+        locationLabel: label,
+        spot: '',
+        note: '',
+        createdBy: 'demo-me',
+        createdAt: recordedAt.subtract(Duration(hours: hoursAgo)),
+      );
+
+  double lettering(WidgetTester tester, String text) => tester
+      .renderObject<RenderParagraph>(find.text(text))
+      .text
+      .style!
+      .fontSize!;
+
+  testWidgets('a short location is lettered large and a long one stays whole', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [written('short', 'B2 C24')],
+    );
+    expect(lettering(tester, 'B2 C24'), 60);
+    expect(tester.takeException(), isNull);
+
+    final long = '롯데백화점 본점 지하 3층 에스컬레이터 옆 기둥 37번 ' * 2;
+    final label = long.trim();
+    expect(label.runes.length, lessThanOrEqualTo(maxLocationLabelLength));
+    await showHome(
+      tester,
+      size: const Size(320, 740),
+      textScale: 1.3,
+      records: [written('long', label)],
+    );
+    // No line limit and no ellipsis: the smallest size shows every word.
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+    expect(paragraph.text.style!.fontSize, 28);
+    expect(paragraph.maxLines, isNull);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home is titled with the car and its pillar shows a sure floor', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [written('floor', 'B2 C24')],
+    );
+    final header = find.byKey(const ValueKey('app-shell-header'));
+    expect(
+      find.descendant(of: header, matching: find.text('우리 가족 차')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: header, matching: find.textContaining('123가 4567')),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('주차 기둥, B2'), findsOneWidget);
+
+    // A place without a floor keeps the plain P instead of unreadable words.
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [written('gate', '정문 옆 방문객 주차장')],
+    );
+    expect(find.bySemanticsLabel('주차 기둥'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('주차 기둥, ')), findsNothing);
+  });
+
+  testWidgets('places written before are one tap away in the record sheet', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [
+        written('a', 'B2 C24'),
+        written('b', '103동 P-27', hoursAgo: 20),
+        written('c', 'B2 C24', hoursAgo: 40),
+        parked(),
+      ],
+    );
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    expect(find.text('최근에 주차한 곳'), findsOneWidget);
+    // Each place once, newest first; floor-and-zone records are not offered.
+    expect(find.widgetWithText(ChoiceChip, 'B2 C24'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '103동 P-27'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.widgetWithText(ChoiceChip, 'B2 C24')).dx,
+      lessThan(
+        tester.getTopLeft(find.widgetWithText(ChoiceChip, '103동 P-27')).dx,
+      ),
+    );
+    String field() => tester
+        .widget<TextField>(find.widgetWithText(TextField, '주차 위치'))
+        .controller!
+        .text;
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '103동 P-27'));
+    await tester.pumpAndSettle();
+    expect(field(), '103동 P-27');
+    // The same chip takes its place back out.
+    await tester.tap(find.widgetWithText(ChoiceChip, '103동 P-27'));
+    await tester.pumpAndSettle();
+    expect(field(), isEmpty);
+    // Chip taps alone are not a draft worth a confirmation.
+    await tester.tap(find.byTooltip('기록 창 닫기'));
+    await tester.pumpAndSettle();
+    expect(find.text('기록을 그만둘까요?'), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
+
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, '103동 P-27'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.bySemanticsLabel('마지막 주차 위치 103동 P-27'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a history place never replaces typed words and yields to a photo',
+    (tester) async {
+      await showHome(
+        tester,
+        size: const Size(393, 852),
+        records: [written('a', 'B2 C24')],
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const picker = MethodChannel('plugins.flutter.io/image_picker');
+      const native = MethodChannel('carcar/native');
+      messenger.setMockMethodCallHandler(
+        picker,
+        (_) async => '/local/sign.jpg',
+      );
+      messenger.setMockMethodCallHandler(
+        native,
+        (call) async => call.method == 'recognizeText'
+            ? [
+                for (final (index, line) in ['B3', 'A12'].indexed)
+                  {
+                    'text': line,
+                    'left': .3,
+                    'top': .4 + index * .12,
+                    'width': .4,
+                    'height': .1,
+                  },
+              ]
+            : null,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(picker, null);
+        messenger.setMockMethodCallHandler(native, null);
+      });
+      await tester.tap(find.text('주차 기록하기'));
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, '주차 위치');
+      String value() => tester.widget<TextField>(field).controller!.text;
+
+      await tester.enterText(field, '동문 옆');
+      await tester.pumpAndSettle();
+      expect(find.text('최근에 주차한 곳'), findsNothing);
+      // Emptied again, the form offers history and has nothing to confirm.
+      await tester.tap(find.byTooltip('위치 지우기'));
+      await tester.pumpAndSettle();
+      expect(find.text('최근에 주차한 곳'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'B2 C24'));
+      await tester.pumpAndSettle();
+      expect(value(), 'B2 C24');
+      // The car is somewhere else today: the photo is the location, alone.
+      await tester.tap(find.text('표지판 촬영'));
+      await tester.pumpAndSettle();
+      expect(value(), 'B3 A12');
+      expect(find.text('최근에 주차한 곳'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('history finds a record by the words it shows', (tester) async {
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [parked(spot: '24')],
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('주차 이력'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final query in ['C구역', ' 24번 ', 'b2']) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+      expect(find.text('C구역 · 24번'), findsOneWidget, reason: query);
+    }
+    await tester.enterText(find.byType(TextField), 'D구역');
+    await tester.pumpAndSettle();
+    expect(find.text('검색한 기록이 없어요'), findsOneWidget);
+  });
+
+  /// Without an answer from the native side the first load and the camera
+  /// never return.
+  void quietNative() {
+    const native = MethodChannel('carcar/native');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const picker = MethodChannel('plugins.flutter.io/image_picker');
+    messenger.setMockMethodCallHandler(native, (_) async => null);
+    messenger.setMockMethodCallHandler(picker, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(native, null);
+      messenger.setMockMethodCallHandler(picker, null);
+    });
+  }
+
+  testWidgets('a widget tap opens the sheet while a refresh is still running', (
+    tester,
+  ) async {
+    quietNative();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final repository = HeldRepository(preferences);
+    await repository.initialize();
+    final controller = AppController(repository);
+    await controller.initialize();
+    addTearDown(controller.dispose);
+    repository.hold = Completer<void>();
+    unawaited(controller.refresh());
+    expect(controller.loading, isTrue);
+    final handled = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: AppShell(
+          controller: controller,
+          preferences: preferences,
+          onLogout: () async {},
+          widgetDestination: WidgetDestination.parking,
+          widgetLinkId: 7,
+          onWidgetLinkHandled: handled.add,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(handled, [7]);
+    expect(find.text('어디에 주차했나요?'), findsOneWidget);
+    repository.hold!.complete();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a widget tap with no car is dropped instead of firing later', (
+    tester,
+  ) async {
+    quietNative();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final controller = AppController(NoVehicleRepository());
+    await controller.initialize();
+    addTearDown(controller.dispose);
+    final handled = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: AppShell(
+          controller: controller,
+          preferences: preferences,
+          onLogout: () async {},
+          widgetDestination: WidgetDestination.parking,
+          widgetLinkId: 3,
+          onWidgetLinkHandled: handled.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(handled, [3]);
+    expect(find.text('어디에 주차했나요?'), findsNothing);
+  });
+
+  testWidgets('an invitation opened during the demo leads to signing in', (
+    tester,
+  ) async {
+    quietNative();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final repository = DemoParkingRepository(preferences);
+    await repository.initialize();
+    final controller = AppController(repository);
+    await controller.initialize();
+    addTearDown(controller.dispose);
+    var loggedOut = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: AppShell(
+          controller: controller,
+          preferences: preferences,
+          onLogout: () async => loggedOut++,
+          pendingInvite: 'ABCD',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('체험을 끝내고 로그인하면'), findsOneWidget);
+    expect(find.textContaining('이미 연결된 차량이 있어요'), findsNothing);
+    await tester.tap(find.text('체험 끝내고 로그인하기'));
+    await tester.pumpAndSettle();
+    expect(loggedOut, 1);
+  });
+
+  testWidgets('the camera beside the record action opens the sheet shooting', (
+    tester,
+  ) async {
+    final picked = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const picker = MethodChannel('plugins.flutter.io/image_picker');
+    messenger.setMockMethodCallHandler(picker, (call) async {
+      picked.add(call.method);
+      // The family member backs out of the camera.
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [written('a', 'B2 C24')],
+    );
+    final camera = find.byTooltip('표지판 바로 촬영');
+    expect(camera.hitTestable(), findsOneWidget);
+    expect(tester.getSize(camera).shortestSide, greaterThanOrEqualTo(48));
+    // One row with the labelled action, which stays the wider of the two.
+    expect(
+      tester.getCenter(camera).dy,
+      closeTo(tester.getCenter(find.text('주차 기록하기')).dy, 1),
+    );
+    await tester.tap(camera);
+    await tester.pumpAndSettle();
+    expect(find.text('어디에 주차했나요?'), findsOneWidget);
+    expect(picked, ['pickImage']);
+    // Backing out leaves a form that still takes a typed location.
+    expect(find.widgetWithText(TextField, '주차 위치'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a freeform location is readable and searchable verbatim', (
     tester,
   ) async {
@@ -674,7 +1032,6 @@ void main() {
       );
       const labels = ['주차 위치', '주차 이력', '우리 가족', '설정'];
       final refresh = find.byTooltip('최신 위치 새로고침');
-      final profile = find.byTooltip('설정 열기');
       for (final label in labels) {
         final destination = scenario.size.width < wideLayoutBreakpoint
             ? find.descendant(
@@ -691,7 +1048,6 @@ void main() {
         expect(scrollable.position.pixels, 0, reason: '$label starts at top');
         final headerBefore = tester.getRect(header);
         final refreshBefore = tester.getRect(refresh);
-        final profileBefore = tester.getRect(profile);
         final viewport = tester.getRect(body);
         expect(headerBefore.top, greaterThanOrEqualTo(scenario.topInset));
         expect(viewport.top, greaterThanOrEqualTo(headerBefore.bottom));
@@ -703,24 +1059,11 @@ void main() {
         expect(scrollable.position.pixels, greaterThan(0));
         expect(tester.getRect(header), headerBefore);
         expect(tester.getRect(refresh), refreshBefore);
-        expect(tester.getRect(profile), profileBefore);
         expect(refresh.hitTestable(), findsOneWidget);
-        expect(profile.hitTestable(), findsOneWidget);
         expect(destination.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
 
-      // The fixed profile control still navigates after scrolling the body.
-      await tester.tap(profile);
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: header, matching: find.text('설정')).hitTestable(),
-        findsOneWidget,
-      );
-      final scrollable = tester.state<ScrollableState>(
-        find.descendant(of: body, matching: find.byType(Scrollable)).first,
-      );
-      expect(scrollable.position.pixels, 0);
       expect(tester.takeException(), isNull);
     });
   }

@@ -41,6 +41,8 @@ class _ParkingFormState extends State<ParkingForm> {
   final _spot = TextEditingController();
   bool _structured = false, _directInput = false;
   bool _busy = false, _scanning = false, _dirty = false;
+  // The field holds a place picked from history, not something written here.
+  bool _picked = false;
   late final String _vehicleId;
   @override
   void initState() {
@@ -98,7 +100,8 @@ class _ParkingFormState extends State<ParkingForm> {
       _lines = {
         ...sign.picked,
         ..._held().keys,
-        ...sign.ranked,
+        // Phone numbers and height limits are not offered as a location.
+        ...sign.ranked.where((line) => !noticeLine.hasMatch(line)),
       }.take(6).toList();
       if (!_structured) {
         setState(() {
@@ -108,6 +111,9 @@ class _ParkingFormState extends State<ParkingForm> {
             return;
           }
           // Floor and zone can be on separate signs.
+          // A place picked from history gives way to the sign in the photo.
+          if (_picked) _location.clear();
+          _picked = false;
           _location.text = [
             _location.text.trim(),
             ...sign.picked.where((line) => !_hasLine(line)),
@@ -215,6 +221,7 @@ class _ParkingFormState extends State<ParkingForm> {
     final vehicle = widget.controller.vehicle;
     final locked = _busy || _scanning;
     final held = _held();
+    final recent = _recent();
     return PopScope(
       canPop: !_busy && !_scanning && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -237,6 +244,13 @@ class _ParkingFormState extends State<ParkingForm> {
                 maxLength: maxLocationLabelLength,
                 maxLengthEnforcement: MaxLengthEnforcement.none,
                 textInputAction: TextInputAction.done,
+                // The value to check before saving reads larger than its hint.
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.4,
+                  color: Palette.ink,
+                ),
                 decoration: InputDecoration(
                   counterText:
                       _location.text.runes.length <= maxLocationLabelLength
@@ -244,7 +258,27 @@ class _ParkingFormState extends State<ParkingForm> {
                       : null,
                   labelText: '주차 위치',
                   hintText: '예: 103동 P-27 또는 정문 옆',
+                  hintStyle: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -.3,
+                    color: Palette.muted,
+                  ),
                   floatingLabelBehavior: FloatingLabelBehavior.always,
+                  suffixIcon: _location.text.isEmpty || locked
+                      ? null
+                      : IconButton(
+                          tooltip: '위치 지우기',
+                          onPressed: () {
+                            _location.clear();
+                            _edited('');
+                          },
+                          icon: const Icon(
+                            Icons.cancel_rounded,
+                            size: 22,
+                            color: Palette.muted,
+                          ),
+                        ),
                 ),
                 onChanged: _edited,
               ),
@@ -254,6 +288,11 @@ class _ParkingFormState extends State<ParkingForm> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Palette.highlight,
+                      foregroundColor: Palette.accentDeep,
+                      disabledBackgroundColor: Palette.soft,
+                    ),
                     onPressed: locked ? null : _capture,
                     icon: _scanning
                         ? const SizedBox(
@@ -273,6 +312,9 @@ class _ParkingFormState extends State<ParkingForm> {
                     style: IconButton.styleFrom(
                       backgroundColor: Palette.soft,
                       fixedSize: const Size(52, 52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
                     ),
                     icon: const Icon(Icons.photo_library_outlined, size: 22),
                   ),
@@ -294,46 +336,70 @@ class _ParkingFormState extends State<ParkingForm> {
                     ),
                 ],
               )
-            else if (_structured && _recognizedText?.isNotEmpty == true)
+            else if (!_structured && recent.isNotEmpty && _offersRecent) ...[
+              const Text(
+                '최근에 주차한 곳',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Palette.muted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final place in recent)
+                    ChoiceChip(
+                      label: Text(place, overflow: TextOverflow.ellipsis),
+                      selected: _location.text.trim() == place,
+                      onSelected: locked ? null : (_) => _pickRecent(place),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ] else if (_structured && _recognizedText?.isNotEmpty == true)
               ExpansionTile(
                 title: const Text('사진에서 읽은 글자'),
                 tilePadding: EdgeInsets.zero,
                 expandedAlignment: Alignment.centerLeft,
                 children: [SelectableText(_recognizedText!)],
               ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: Icon(
-                  _structured ? Icons.edit_outlined : Icons.grid_view_rounded,
-                  size: 18,
-                ),
-                label: Text(_structured ? '위치 한 줄로 입력' : '층·구역으로 입력'),
-                onPressed: locked
-                    ? null
-                    : () {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        setState(() {
-                          _structured = !_structured;
-                          _error = null;
-                          _ocrNotice = null;
-                        });
-                      },
-              ),
-            ),
-            if (_structured) ...[
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
+            // One row: how to write the place, and (by floor) how to choose it.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  icon: Icon(
+                    _structured ? Icons.edit_outlined : Icons.grid_view_rounded,
+                    size: 18,
+                  ),
+                  label: Text(_structured ? '위치 한 줄로 입력' : '층·구역으로 입력'),
                   onPressed: locked
                       ? null
                       : () {
                           FocusManager.instance.primaryFocus?.unfocus();
-                          setState(() => _directInput = !_directInput);
+                          setState(() {
+                            _structured = !_structured;
+                            _error = null;
+                            _ocrNotice = null;
+                          });
                         },
-                  child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
                 ),
-              ),
+                if (_structured)
+                  TextButton(
+                    onPressed: locked
+                        ? null
+                        : () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            setState(() => _directInput = !_directInput);
+                          },
+                    child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
+                  ),
+              ],
+            ),
+            if (_structured) ...[
               if (_directInput) ...[
                 _labelField('층수', _floor, locked),
                 const SizedBox(height: 12),
@@ -414,6 +480,29 @@ class _ParkingFormState extends State<ParkingForm> {
     return held;
   }
 
+  /// Places this family already wrote, newest first: most days the car goes
+  /// back to one of them.
+  List<String> _recent() {
+    final seen = <String>{};
+    return [
+      for (final record in widget.controller.records)
+        if (record.locationLabel.isNotEmpty && seen.add(record.locationLabel))
+          record.locationLabel,
+    ].take(4).toList();
+  }
+
+  /// Only while nothing was written: a tap must never replace typed words.
+  bool get _offersRecent => _picked || _location.text.trim().isEmpty;
+
+  void _pickRecent(String place) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _picked = _location.text.trim() != place;
+      _location.text = _picked ? place : '';
+      _error = null;
+    });
+  }
+
   void _toggleLine(String line) {
     HapticFeedback.selectionClick();
     final at = _held()[line];
@@ -427,7 +516,18 @@ class _ParkingFormState extends State<ParkingForm> {
 
   void _edited(String _) {
     setState(() {
-      _dirty = true;
+      // An emptied one-line form has nothing left to lose on closing.
+      // A read photo and anything typed by floor are still a draft.
+      _dirty =
+          _structured ||
+          _lines.isNotEmpty ||
+          [
+            _location,
+            _floor,
+            _zone,
+            _spot,
+          ].any((c) => c.text.trim().isNotEmpty);
+      _picked = false;
       _error = null;
     });
   }
@@ -479,8 +579,9 @@ class _ParkingFormState extends State<ParkingForm> {
         .where((value) => !ground.contains(value) && !basement.contains(value))
         .toList();
     final groups = <(String, List<String>, int)>[
-      if (ground.isNotEmpty) ('지상', ground, 5),
+      // Apartment garages are mostly underground: those floors come first.
       if (basement.isNotEmpty) ('지하', basement, 5),
+      if (ground.isNotEmpty) ('지상', ground, 5),
       if (other.isNotEmpty) ('기타 층', other, 1),
     ];
     return Column(

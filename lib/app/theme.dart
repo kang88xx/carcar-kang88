@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
 
-/// Calm editorial palette: neutral canvas, borderless white cards, brand-blue
-/// primary actions (the launcher pin's blue), ink text, a blue tint for the
-/// hero card and a pale blue highlight.
+/// The parking pillar of the launcher icon, as a palette: pillar-cream canvas,
+/// white cards, navy ink, the pillar's blue for actions and the hazard stripe's
+/// yellow as the one signal colour. The last parking location sits on a navy
+/// sign so it reads first, like the lettering painted on a garage pillar.
 /// Only Regular (400) and Bold (700) NotoSansKR ship, so styles use those two.
 abstract final class Palette {
-  static const canvas = Color(0xFFF5F7FA),
-      ink = Color(0xFF1E293B),
-      accent = Color(0xFF2563EB),
-      accentDeep = Color(0xFF1D4ED8),
-      muted = Color(0xFF526176),
-      line = Color(0xFFE2E8F0),
-      highlight = Color(0xFFDBEAFE),
-      soft = Color(0xFFEEF2F6),
-      tint = Color(0xFFE8EFFB),
-      tintDeep = Color(0xFFCBDCF8),
-      info = Color(0xFFEFF6FF),
+  static const canvas = Color(0xFFF5F3EC),
+      ink = Color(0xFF142D50),
+      accent = Color(0xFF2457CE),
+      accentDeep = Color(0xFF173D9B),
+      muted = Color(0xFF56627A),
+      line = Color(0xFFE5E1D6),
+      highlight = Color(0xFFDCE6FB),
+      soft = Color(0xFFEFECE4),
+      tint = Color(0xFFE7EEFC),
+      tintDeep = Color(0xFFC9D9F8),
+      info = Color(0xFFEEF3FD),
+      signal = Color(0xFFFFCB47),
+      // Supporting text on the navy sign: 8.3:1 on ink.
+      onInkMuted = Color(
+        0xFFC3CEE2,
+      ),
       rose = Color(0xFFFFEDE7),
       roseInk = Color(0xFF95452D);
 }
@@ -28,6 +34,12 @@ const wideLayoutBreakpoint = 760.0;
 const headlineMaxTextScale = 1.3;
 
 const _pill = StadiumBorder();
+const _button = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(18)),
+);
+const _chip = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(14)),
+);
 const _font = 'NotoSansKR';
 
 ThemeData buildTheme() {
@@ -55,15 +67,15 @@ ThemeData buildTheme() {
     textTheme: const TextTheme(
       headlineLarge: TextStyle(
         fontSize: 34,
-        fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w700,
         letterSpacing: -1.4,
         height: 1.25,
         color: Palette.ink,
       ),
       headlineMedium: TextStyle(
-        fontSize: 28,
-        fontWeight: FontWeight.w400,
-        letterSpacing: -1.1,
+        fontSize: 26,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.9,
         height: 1.3,
         color: Palette.ink,
       ),
@@ -99,7 +111,7 @@ ThemeData buildTheme() {
         disabledForegroundColor: Palette.muted,
         minimumSize: const Size(48, 56),
         padding: const EdgeInsets.symmetric(horizontal: 24),
-        shape: _pill,
+        shape: _button,
         textStyle: const TextStyle(
           fontFamily: _font,
           fontWeight: FontWeight.w700,
@@ -115,7 +127,7 @@ ThemeData buildTheme() {
         minimumSize: const Size(48, 52),
         padding: const EdgeInsets.symmetric(horizontal: 20),
         side: BorderSide.none,
-        shape: _pill,
+        shape: _button,
         textStyle: const TextStyle(
           fontFamily: _font,
           fontWeight: FontWeight.w700,
@@ -127,7 +139,7 @@ ThemeData buildTheme() {
       style: TextButton.styleFrom(
         foregroundColor: Palette.ink,
         minimumSize: const Size(48, 44),
-        shape: _pill,
+        shape: _button,
         textStyle: const TextStyle(
           fontFamily: _font,
           fontWeight: FontWeight.w700,
@@ -148,12 +160,12 @@ ThemeData buildTheme() {
       border: field(),
       enabledBorder: field(),
       disabledBorder: field(),
-      focusedBorder: field(Palette.accent, 1.5),
+      focusedBorder: field(Palette.accent, 2),
       errorBorder: field(Palette.roseInk),
       focusedErrorBorder: field(Palette.roseInk, 1.5),
     ),
     chipTheme: ChipThemeData(
-      shape: _pill,
+      shape: _chip,
       side: BorderSide.none,
       color: WidgetStateProperty.resolveWith(
         (states) =>
@@ -180,8 +192,13 @@ ThemeData buildTheme() {
       indicatorColor: Palette.highlight,
       indicatorShape: _pill,
       height: 72,
-      iconTheme: const WidgetStatePropertyAll(
-        IconThemeData(color: Palette.ink, size: 22),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? Palette.accentDeep
+              : Palette.muted,
+          size: 22,
+        ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
@@ -189,7 +206,9 @@ ThemeData buildTheme() {
           fontSize: 11,
           height: 1.2,
           letterSpacing: -.1,
-          color: Palette.ink,
+          color: states.contains(WidgetState.selected)
+              ? Palette.accentDeep
+              : Palette.muted,
           fontWeight: states.contains(WidgetState.selected)
               ? FontWeight.w700
               : FontWeight.w400,
@@ -207,7 +226,12 @@ ThemeData buildTheme() {
             ? Palette.accent
             : Palette.soft,
       ),
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      // An off switch stays visible on a white card.
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Colors.transparent
+            : const Color(0xFFCDC8BA),
+      ),
     ),
     listTileTheme: const ListTileThemeData(
       iconColor: Palette.ink,

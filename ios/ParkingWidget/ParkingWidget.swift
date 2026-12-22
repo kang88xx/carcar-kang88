@@ -29,9 +29,9 @@ private struct ParkingProvider: TimelineProvider {
 }
 
 private enum WidgetPalette {
-    static let ink = Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)
-    static let highlight = Color(red: 219 / 255, green: 234 / 255, blue: 254 / 255)
-    static let mist = Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255)
+    static let ink = Color(red: 20 / 255, green: 45 / 255, blue: 80 / 255)
+    static let highlight = Color(red: 220 / 255, green: 230 / 255, blue: 251 / 255)
+    static let mist = Color(red: 195 / 255, green: 206 / 255, blue: 226 / 255)
 }
 
 private struct ParkingWidgetView: View {
@@ -189,7 +189,7 @@ struct ParkingLiveWidget: Widget {
             }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .foregroundStyle(ink)
-                .activityBackgroundTint(Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255))
+                .activityBackgroundTint(Color(red: 245 / 255, green: 243 / 255, blue: 236 / 255))
                 .activitySystemActionForegroundColor(ink)
                 .widgetURL(URL(string: "carcar://home"))
         } dynamicIsland: { context in

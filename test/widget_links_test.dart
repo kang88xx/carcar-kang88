@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/models.dart';
 import 'package:carcar/core/widget_links.dart';
 import 'package:carcar/features/auth_screen.dart';
@@ -235,10 +236,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(ParkingForm), findsOneWidget);
+    // What this account saw is kept for a start without signal, and logging
+    // out takes it off the device.
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString(AppController.lastSeenKey), isNotNull);
     await auth.signOut();
     await tester.pumpAndSettle();
     expect(find.byType(AuthScreen), findsOneWidget);
     expect(find.byType(ParkingForm), findsNothing);
+    expect(preferences.getString(AppController.lastSeenKey), isNull);
     auth.signInAs('B');
     await tester.pumpAndSettle();
     expect(find.byType(ParkingForm), findsNothing);

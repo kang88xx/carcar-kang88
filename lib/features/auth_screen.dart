@@ -223,37 +223,47 @@ class _AuthScreenState extends State<AuthScreen> {
           '한 번 기록하면, 온 가족이 알아요.',
           style: TextStyle(color: Palette.muted, fontSize: 16, height: 1.7),
         ),
-        const SizedBox(height: 26),
-        Surface(
-          color: Palette.tint,
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 18,
-            runSpacing: 8,
-            children: const [
-              Text(
-                'B2',
-                style: TextStyle(
-                  fontSize: 52,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                  letterSpacing: -2.5,
-                  color: Palette.ink,
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(bottom: 4),
-                child: Text(
-                  'C 구역 · 24번',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.5,
+        const SizedBox(height: 18),
+        // The same sign the home screen shows after the first record.
+        ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: const ColoredBox(
+            color: Palette.ink,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(22, 10, 22, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'B2 C24',
+                        style: TextStyle(
+                          fontSize: 40,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                          letterSpacing: -1.4,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Text(
+                        '예시 · 오늘 18:40 엄마님 기록',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: Palette.onInkMuted,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: EdgeInsets.fromLTRB(22, 0, 22, 10),
+                  child: HazardStripe(height: 5),
+                ),
+              ],
+            ),
           ),
         ),
       ],

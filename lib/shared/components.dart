@@ -89,6 +89,46 @@ class _PillarLettering extends CustomPainter {
   bool shouldRepaint(_PillarLettering old) => old.label != label;
 }
 
+/// The yellow and navy band at the foot of a parking pillar. Decorative: it
+/// marks the one card that carries the parking location.
+class HazardStripe extends StatelessWidget {
+  const HazardStripe({super.key, this.height = 8});
+  final double height;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: const CustomPaint(painter: _HazardPainter()),
+    ),
+  );
+}
+
+class _HazardPainter extends CustomPainter {
+  const _HazardPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, Paint()..color = Palette.signal);
+    final dark = Paint()..color = const Color(0xFF0C1D36);
+    final band = size.height * 1.6;
+    for (var x = -size.height; x < size.width + band; x += band * 2) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, size.height)
+          ..lineTo(x + size.height, 0)
+          ..lineTo(x + size.height + band, 0)
+          ..lineTo(x + band, size.height)
+          ..close(),
+        dark,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HazardPainter old) => false;
+}
+
 /// Borderless white card. Pass [color] for a tinted card.
 class Surface extends StatelessWidget {
   const Surface({
@@ -327,10 +367,10 @@ class SheetDialog extends StatelessWidget {
             builder: (context, constraints) {
               // Dialog has already removed keyboard insets from these bounds.
               // Large text or a short viewport needs one scrollable region.
-              // 600 keeps the footer pinned on a 375x667 phone without keyboard.
+              // 540 keeps the footer pinned on a 360x640 phone without keyboard.
               final pinnedFooter =
                   footer != null &&
-                  constraints.maxHeight >= 600 &&
+                  constraints.maxHeight >= 540 &&
                   MediaQuery.textScalerOf(context).scale(16) <= 20.8;
               return Column(
                 mainAxisSize: MainAxisSize.min,
@@ -431,7 +471,7 @@ class StatusNotice extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
     decoration: BoxDecoration(
       color: error ? Palette.rose : Palette.info,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
     ),
     child: Row(
       children: [
@@ -521,6 +561,8 @@ Future<bool> confirmAction(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
+        // A long warning stays readable in full on a small phone.
+        scrollable: true,
         content: Text(message),
         actions: [
           TextButton(
@@ -543,11 +585,15 @@ class BusyButton extends StatelessWidget {
     required this.onPressed,
     this.busy = false,
     this.icon,
+    this.singleLine = false,
   });
   final String label;
   final VoidCallback? onPressed;
   final bool busy;
   final IconData? icon;
+
+  /// Shrinks the label instead of wrapping it where a neighbour shares the row.
+  final bool singleLine;
   @override
   Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
@@ -572,27 +618,18 @@ class BusyButton extends StatelessWidget {
                   Icon(icon, size: 20),
                   const SizedBox(width: 8),
                 ],
-                Flexible(child: Text(label, textAlign: TextAlign.center)),
+                Flexible(
+                  child: singleLine
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(label, softWrap: false),
+                        )
+                      : Text(label, textAlign: TextAlign.center),
+                ),
               ],
             ),
     ),
   );
-}
-
-/// Time-of-day greeting used as the home headline. A name is prepended
-/// with the polite suffix.
-String greetingFor(DateTime now, {String? name}) {
-  final hour = now.hour;
-  final greeting = hour < 5
-      ? '늦은 밤이에요'
-      : hour < 11
-      ? '좋은 아침이에요'
-      : hour < 14
-      ? '즐거운 점심시간이에요'
-      : hour < 18
-      ? '편안한 오후 보내세요'
-      : '좋은 저녁이에요';
-  return name == null ? greeting : '$name님, $greeting';
 }
 
 /// Human floor label for a configured floor code, or null when the code is

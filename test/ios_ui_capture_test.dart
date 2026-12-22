@@ -249,7 +249,6 @@ void main() {
             expect(scrollable.position.pixels, beforePixels);
           }
           expect(find.byTooltip('최신 위치 새로고침').hitTestable(), findsOneWidget);
-          expect(find.byTooltip('설정 열기').hitTestable(), findsOneWidget);
           await saveCapture(
             tester,
             key,

@@ -1,7 +1,7 @@
 name: carcar
 description: 주디 (주차 어디?) · 가족과 공유하는 주차 위치 기록 앱
 publish_to: none
-version: 1.0.5+20
+version: 1.0.5+21
 environment:
   sdk: '>=3.9.0 <4.0.0'
   flutter: '>=3.47.9'

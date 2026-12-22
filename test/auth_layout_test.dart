@@ -79,8 +79,7 @@ void main() {
           0,
         );
         // The one example of what gets remembered stays.
-        expect(find.text('B2'), findsOneWidget);
-        expect(find.text('C 구역 · 24번'), findsOneWidget);
+        expect(find.text('B2 C24'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),

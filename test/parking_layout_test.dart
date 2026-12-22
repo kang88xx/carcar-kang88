@@ -233,6 +233,26 @@ void main() {
     expect(labels(calls, 'startFinding'), isEmpty);
   });
 
+  testWidgets('a typed location clears with one tap', (tester) async {
+    await openForm(tester, structured: false);
+    final field = find.widgetWithText(TextField, '주차 위치');
+    expect(find.byTooltip('위치 지우기'), findsNothing);
+    await tester.enterText(field, '동문 P-03');
+    await tester.pumpAndSettle();
+    final clear = find.byTooltip('위치 지우기');
+    expect(clear.hitTestable(), findsOneWidget);
+    expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(48));
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.byTooltip('위치 지우기'), findsNothing);
+    // The demo starts with floor-and-zone records only: nothing to offer.
+    expect(find.text('최근에 주차한 곳'), findsNothing);
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(find.text('주차 위치를 입력해 주세요.'), findsOneWidget);
+  });
+
   testWidgets('a busy photo fills only the sign and offers the other lines', (
     tester,
   ) async {

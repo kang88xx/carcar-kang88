@@ -153,12 +153,14 @@ void main() {
     expect(find.text('우리 가족 차'), findsOneWidget);
     expect(find.text(invitedTitle), findsNothing);
     expect(PendingInvite(preferences).code, isNull);
-    // The joiner is greeted by the sign-in account name.
-    expect(find.textContaining('김민수님'), findsOneWidget);
+    // The joiner appears to the family under the sign-in account name.
+    await tester.tap(find.text('우리 가족'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('김민수'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a joiner the server named 가족 is never greeted as 가족님', (
+  testWidgets('a joiner the server named 가족 is listed by the account name', (
     tester,
   ) async {
     final (repository, _, _) = await open(tester);

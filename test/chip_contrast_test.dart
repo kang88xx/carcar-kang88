@@ -58,4 +58,31 @@ void main() {
       expect(disabled.onSelected, isNull);
     },
   );
+
+  test('every text and surface pair of the palette meets WCAG AA', () {
+    double ratio(Color a, Color b) {
+      final x = a.computeLuminance(), y = b.computeLuminance();
+      return (x > y ? x + .05 : y + .05) / (x > y ? y + .05 : x + .05);
+    }
+
+    const surfaces = [
+      Colors.white,
+      Palette.canvas,
+      Palette.soft,
+      Palette.tint,
+      Palette.highlight,
+      Palette.info,
+    ];
+    for (final surface in surfaces) {
+      expect(ratio(Palette.ink, surface), greaterThanOrEqualTo(7));
+      expect(ratio(Palette.muted, surface), greaterThanOrEqualTo(4.5));
+      expect(ratio(Palette.accentDeep, surface), greaterThanOrEqualTo(4.5));
+    }
+    // Buttons, the navy location sign and its yellow badge.
+    expect(ratio(Colors.white, Palette.accent), greaterThanOrEqualTo(4.5));
+    expect(ratio(Colors.white, Palette.ink), greaterThanOrEqualTo(7));
+    expect(ratio(Palette.onInkMuted, Palette.ink), greaterThanOrEqualTo(7));
+    expect(ratio(Palette.ink, Palette.signal), greaterThanOrEqualTo(7));
+    expect(ratio(Palette.roseInk, Palette.rose), greaterThanOrEqualTo(4.5));
+  });
 }

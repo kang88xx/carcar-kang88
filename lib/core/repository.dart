@@ -762,6 +762,9 @@ bool isPlateError(Object error) =>
 String friendlyError(Object error) {
   if (error is AppException) return error.message;
   if (error is AppleDisconnectFailure) return error.message;
+  // A session renewal that could not reach the server is a connection
+  // problem, not a sign-in the user has to repeat.
+  if (error is AuthRetryableFetchException) return '연결이 불안정해요. 다시 시도해 주세요.';
   if (error is AuthException) return '로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.';
   if (error is PostgrestException) {
     if (error.message.contains('already_has_vehicle')) {

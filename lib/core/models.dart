@@ -383,6 +383,10 @@ class OcrLine {
   final double left, top, width, height;
 }
 
+/// A phone number or a measurement (제한높이 2.3m): printed all over a
+/// garage and never where the car is.
+final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
+
 /// Chooses what goes in the location field from everything a photo contains.
 /// A pillar sign is usually the largest text near the middle of the frame. A
 /// line written like parking notation, or like this car's earlier locations,
@@ -419,7 +423,7 @@ class OcrLine {
   // repeat itself on the next photo.
   bool known(String key) => (seen[key] ?? 0) > 1;
   // Phone numbers and height limits read like codes but are never the sign.
-  final notice = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
+  final notice = noticeLine;
   bool familiar(String text) =>
       !notice.hasMatch(text) &&
       (parseParkingText(text, floors: floors, zones: zones).found ||

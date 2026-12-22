@@ -338,7 +338,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                     message: '다시 참여하려면 새로운 초대가 필요해요.',
                     action: '나가기',
                   )) {
-                    await _run(() => c.repository.leave(c.vehicle!.id));
+                    await _run(c.leave);
                   }
                 },
           child: const Text('이 차량에서 나가기'),
@@ -477,12 +477,16 @@ Future<void> openFinding(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // The same navy sign as home, so it is clear what will be shown.
             Surface(
-              color: Palette.tint,
+              color: Palette.ink,
+              radius: 20,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: Text(
                 c.latest?.position ?? '주차 위치 없음',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(color: Colors.white),
               ),
             ),
             const SizedBox(height: 18),
@@ -710,7 +714,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? '아파트 이름 미설정'
                     : c.vehicle!.apartment,
                 subtitle:
-                    '층수 ${c.vehicle!.floors.join(' · ')}\n구역 ${c.vehicle!.zones.join(' · ')}',
+                    '층 ${c.vehicle!.floors.length}개 · 구역 ${c.vehicle!.zones.length}개',
                 onTap: c.isOwner ? _apartment : null,
               ),
               if (!c.isOwner)
@@ -753,7 +757,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ActionRow(
               icon: Icons.widgets_outlined,
               title: '홈 화면 위젯',
-              subtitle: '위젯에서 위치를 확인하고 표지판을 바로 찍어요.',
+              subtitle: '위치를 보고 표지판을 바로 찍어요.',
               onTap: () => showWidgetGuide(context),
             ),
             if (c.widgetQuickSaveEnabled) ...[
@@ -920,4 +924,4 @@ const _supportEmail = 'kang88xx@gmail.com';
 const _supportUrl = 'https://kang88xx.github.io/carcar-kang88/support/';
 
 const _privacy =
-    '주디는 가족이 함께 쓰는 차량의 마지막 주차 위치를 공유합니다.\n\n수집 항목: 로그인 이메일, 표시 이름, 차량 별명과 번호, 아파트 별명, 직접 적거나 사진에서 읽어 확인한 주차 위치 문구, 따로 기록한 층·구역·번호와 기존 메모, 기록 시각과 작성자. 가족 알림을 켜면 기기 알림 토큰, 기기별 알림 설정과 시간대를 추가로 저장합니다.\n\n이용 목적: 본인 인증, 초대한 가족 사이의 주차 위치 공유, 이력 표시. 차량번호만으로 다른 가족의 정보에 접근할 수 없습니다.\n\n사진: 글자 인식은 기기에서만 진행하며 원본 사진을 서버로 업로드하지 않습니다. 촬영 임시 파일은 앱/OS의 캐시 정리 정책을 따릅니다.\n\n보관: 주차 이력은 소유자가 계정을 삭제할 때까지 보관됩니다. 가족 탈퇴·제거 시 해당 차량에 대한 접근이 철회됩니다. 소유자 계정 삭제 시 소유 차량과 공유 이력이 삭제됩니다. 다른 차량에 남긴 기록은 작성자 식별을 제거해 보존합니다.\n\n체험 모드: 실제 서버와 분리되어 이 기기에만 저장됩니다. 설정에서 초기화할 수 있습니다.\n\n홈 화면 위젯: 정사각형 위젯의 주차 기록 버튼은 앱에서 표지판 촬영을 시작합니다. 읽힌 위치를 확인한 뒤 저장할 수 있습니다. 이전 버전의 위젯 바로 기록을 허용한 기기에는 짧은 수명의 인증 정보가 남아 있을 수 있습니다. 로그인 갱신용 정보는 위젯과 공유하지 않으며, 이전 위젯의 저장 권한을 해제하면 해당 인증 정보를 삭제합니다.\n\n로그아웃 시 이 기기의 위젯 스냅샷·인증 정보와 찾기 표시를 지웁니다. 스크린샷이나 다른 기기에 이미 표시된 정보까지 원격으로 삭제할 수는 없습니다.\n\n가족 알림: 허용한 기기에만 발송합니다. 알림에는 상세 위치·차량번호·이름을 넣지 않습니다. 알림을 끄거나 온라인에서 로그아웃하면 서버의 기기 토큰을 삭제합니다. 오프라인에서는 서버 등록 해제가 완료되지 않을 수 있어 안내를 표시합니다. 이미 발송된 알림은 회수를 보장하지 않습니다. 발송 작업은 다음 처리 시 7일 이전 항목을 정리합니다.\n\n처리 서비스: Supabase가 인증과 데이터 저장을 처리하며 주디 데이터베이스는 서울 리전을 사용합니다. 알림 전송에는 Apple APNs와 Google Firebase Cloud Messaging을 사용합니다.\n\nApple로 로그인한 주디 계정 삭제: Apple 연결 자동 해제 전에 연결된 Apple 계정으로 다시 인증합니다. 자동 해제가 불가능하면 안내를 확인하고 직접 연결을 해제하는 방식으로 계정 삭제를 진행할 수 있습니다. 이 과정에서 사용하는 Apple 인증 코드와 토큰은 장기 보관하지 않습니다.\n\n문의: $_supportEmail\n고객지원: $_supportUrl\n계정 삭제는 이 화면에서 직접 요청할 수 있습니다.';
+    '주디는 가족이 함께 쓰는 차량의 마지막 주차 위치를 공유합니다.\n\n수집 항목: 로그인 이메일, 표시 이름, 차량 별명과 번호, 아파트 별명, 직접 적거나 사진에서 읽어 확인한 주차 위치 문구, 따로 기록한 층·구역·번호와 기존 메모, 기록 시각과 작성자. 가족 알림을 켜면 기기 알림 토큰, 기기별 알림 설정과 시간대를 추가로 저장합니다.\n\n이용 목적: 본인 인증, 초대한 가족 사이의 주차 위치 공유, 이력 표시. 차량번호만으로 다른 가족의 정보에 접근할 수 없습니다.\n\n사진: 글자 인식은 기기에서만 진행하며 원본 사진을 서버로 업로드하지 않습니다. 촬영 임시 파일은 앱/OS의 캐시 정리 정책을 따릅니다.\n\n보관: 주차 이력은 소유자가 계정을 삭제할 때까지 보관됩니다. 가족 탈퇴·제거 시 해당 차량에 대한 접근이 철회됩니다. 소유자 계정 삭제 시 소유 차량과 공유 이력이 삭제됩니다. 다른 차량에 남긴 기록은 작성자 식별을 제거해 보존합니다.\n\n체험 모드: 실제 서버와 분리되어 이 기기에만 저장됩니다. 설정에서 초기화할 수 있습니다.\n\n홈 화면 위젯: 정사각형 위젯의 주차 기록 버튼은 앱에서 표지판 촬영을 시작합니다. 읽힌 위치를 확인한 뒤 저장할 수 있습니다. 이전 버전의 위젯 바로 기록을 허용한 기기에는 짧은 수명의 인증 정보가 남아 있을 수 있습니다. 로그인 갱신용 정보는 위젯과 공유하지 않으며, 이전 위젯의 저장 권한을 해제하면 해당 인증 정보를 삭제합니다.\n\n기기 보관: 신호가 없는 주차장에서도 위치를 볼 수 있도록, 마지막으로 확인한 차량 정보·최근 주차 기록·가족 이름을 이 기기에 보관합니다. 서버로 다시 확인되면 그 내용으로 바꿉니다.\n\n로그아웃 시 이 기기의 위젯 스냅샷·인증 정보·기기 보관 내용과 찾기 표시를 지웁니다. 스크린샷이나 다른 기기에 이미 표시된 정보까지 원격으로 삭제할 수는 없습니다.\n\n가족 알림: 허용한 기기에만 발송합니다. 알림에는 상세 위치·차량번호·이름을 넣지 않습니다. 알림을 끄거나 온라인에서 로그아웃하면 서버의 기기 토큰을 삭제합니다. 오프라인에서는 서버 등록 해제가 완료되지 않을 수 있어 안내를 표시합니다. 이미 발송된 알림은 회수를 보장하지 않습니다. 발송 작업은 다음 처리 시 7일 이전 항목을 정리합니다.\n\n처리 서비스: Supabase가 인증과 데이터 저장을 처리하며 주디 데이터베이스는 서울 리전을 사용합니다. 알림 전송에는 Apple APNs와 Google Firebase Cloud Messaging을 사용합니다.\n\nApple로 로그인한 주디 계정 삭제: Apple 연결 자동 해제 전에 연결된 Apple 계정으로 다시 인증합니다. 자동 해제가 불가능하면 안내를 확인하고 직접 연결을 해제하는 방식으로 계정 삭제를 진행할 수 있습니다. 이 과정에서 사용하는 Apple 인증 코드와 토큰은 장기 보관하지 않습니다.\n\n문의: $_supportEmail\n고객지원: $_supportUrl\n계정 삭제는 이 화면에서 직접 요청할 수 있습니다.';

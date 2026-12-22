@@ -6,6 +6,7 @@ import 'package:carcar/main.dart' show serverRequestOptions;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ControlledRepository implements ParkingRepository {
@@ -86,6 +87,34 @@ class ControlledRepository implements ParkingRepository {
   Future<void> signOut() async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class OtherAccountRepository extends ControlledRepository {
+  @override
+  String get userId => 'someone-else';
+}
+
+/// The server holds this account's car and refuses a second registration.
+class RegisteredRepository extends ControlledRepository {
+  final left = <String>[];
+  @override
+  Future<String> createVehicle(
+    String apartment,
+    String plate,
+    String name,
+    String nickname,
+  ) async => throw const AppException('이미 연결된 차량이 있어요.');
+  @override
+  Future<void> leave(String vehicleId) async => left.add(vehicleId);
+}
+
+/// The server already made this account a member, so it refuses the code.
+class AnsweredRepository extends ControlledRepository {
+  @override
+  String? get accountName => null;
+  @override
+  Future<String> join(String code) async =>
+      throw const InvalidInviteException();
 }
 
 /// Mirrors create_parking_record_and_set_latest: a known idempotency key
@@ -346,6 +375,167 @@ void main() {
     expect(stalled.lastSynced, isNull);
     expect(stalled.error, '연결이 불안정해요. 다시 시도해 주세요.');
   });
+  test(
+    'a cold start without signal shows what this account last saw',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final online = AppController(repository, preferences: preferences);
+      await online.initialize();
+      expect(online.latest?.id, 'old');
+      online.dispose();
+
+      repository.pendingFetch = Completer<List<Vehicle>>();
+      final garage = AppController(
+        repository,
+        preferences: preferences,
+        loadTimeout: const Duration(milliseconds: 20),
+      );
+      addTearDown(garage.dispose);
+      final load = garage.initialize();
+      // Readable at once, while the server has not answered.
+      expect(garage.loading, isTrue);
+      expect(garage.vehicle?.name, '가족 차');
+      expect(garage.latest?.id, 'old');
+      expect(garage.author('owner'), '나');
+      await load;
+      expect(garage.latest?.id, 'old');
+      // Shown, but never counted as confirmed by the server.
+      expect(garage.lastSynced, isNull);
+      expect(garage.error, '연결이 불안정해요. 다시 시도해 주세요.');
+    },
+  );
+  test('the kept copy belongs to one account and follows the server', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final online = AppController(repository, preferences: preferences);
+    await online.initialize();
+    online.dispose();
+
+    final other = OtherAccountRepository()
+      ..pendingFetch = Completer<List<Vehicle>>();
+    final stranger = AppController(
+      other,
+      preferences: preferences,
+      loadTimeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(stranger.dispose);
+    await stranger.initialize();
+    expect(stranger.vehicle, isNull);
+    expect(stranger.records, isEmpty);
+
+    // Once the server says there is no car, nothing is kept for next time.
+    repository.available = [];
+    final removed = AppController(repository, preferences: preferences);
+    addTearDown(removed.dispose);
+    await removed.initialize();
+    expect(removed.vehicle, isNull);
+    expect(preferences.getString(AppController.lastSeenKey), isNull);
+  });
+  test(
+    'a join the server already finished is not reported as refused',
+    () async {
+      final answered = AnsweredRepository();
+      final joined = AppController(answered);
+      addTearDown(joined.dispose);
+      // The first answer was lost; the retry is refused as a used invitation.
+      await joined.join('CODE');
+      expect(joined.vehicle?.id, 'car');
+      expect(joined.error, isNull);
+
+      final refused = AnsweredRepository()..available = [];
+      final outside = AppController(refused);
+      addTearDown(outside.dispose);
+      await expectLater(
+        outside.join('CODE'),
+        throwsA(isA<InvalidInviteException>()),
+      );
+      expect(outside.vehicle, isNull);
+    },
+  );
+  test(
+    'a refresh that began before a save cannot put the old place back',
+    () async {
+      final busy = AppController(repository);
+      addTearDown(busy.dispose);
+      await busy.initialize();
+      final before = List.of(repository.history);
+      final held = Completer<List<ParkingRecord>>();
+      repository.pendingRecords = held;
+      final stale = busy.refresh();
+      await Future<void>.delayed(Duration.zero);
+      repository.pendingRecords = null;
+      // The widget write that follows a confirmed save is still under way
+      // when the earlier load answers: the only moment that load could win.
+      final widgetWrite = Completer<void>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            await widgetWrite.future;
+            return null;
+          });
+      repository.pendingSave = Completer<ParkingRecord>();
+      final saving = busy.save(draft);
+      final saved = savedRecord();
+      repository.pendingSave!.complete(saved);
+      await Future<void>.delayed(Duration.zero);
+      expect(busy.latest?.id, saved.id);
+      held.complete(before);
+      await Future<void>.delayed(Duration.zero);
+      expect(busy.latest?.id, saved.id);
+      widgetWrite.complete();
+      await stale;
+      await saving;
+      await Future<void>.delayed(Duration.zero);
+      expect(busy.latest?.id, saved.id);
+      expect(busy.loading, isFalse);
+    },
+  );
+  test(
+    'only the same plate proves a registration already went through',
+    () async {
+      final answered = RegisteredRepository();
+      final retried = AppController(answered);
+      addTearDown(retried.dispose);
+      await retried.createVehicle('집', '12가3456', '가족 차', '나');
+      expect(retried.vehicle?.id, 'car');
+
+      final other = AppController(RegisteredRepository());
+      addTearDown(other.dispose);
+      await expectLater(
+        other.createVehicle('집', '99나 9999', '새 차', '나'),
+        throwsA(isA<AppException>()),
+      );
+    },
+  );
+  test(
+    'a car this account left is gone at once and at the next start',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final leaving = RegisteredRepository();
+      final member = AppController(leaving, preferences: preferences);
+      addTearDown(member.dispose);
+      await member.initialize();
+      expect(preferences.getString(AppController.lastSeenKey), isNotNull);
+      // The server confirms, then the garage has no signal for the reload.
+      leaving.fetchError = TimeoutException('offline');
+      await member.leave();
+      await member.refresh();
+      expect(leaving.left, ['car']);
+      expect(member.vehicle, isNull);
+      expect(member.records, isEmpty);
+      expect(preferences.getString(AppController.lastSeenKey), isNull);
+    },
+  );
+  test(
+    'a sign-in check lost to a weak connection is not called a login error',
+    () {
+      expect(
+        friendlyError(AuthRetryableFetchException()),
+        '연결이 불안정해요. 다시 시도해 주세요.',
+      );
+    },
+  );
   test('stalled refresh keeps the last confirmed location', () async {
     final stalled = AppController(
       repository,
