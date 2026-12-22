@@ -136,12 +136,26 @@ void main() {
   const pickerChannel = MethodChannel('plugins.flutter.io/image_picker');
   const nativeChannel = MethodChannel('carcar/native');
 
+  // What the native reader returns: stacked lines of one size in mid-frame.
+  List<Map<String, Object>> ocr(String text) => [
+    for (final (index, line) in text.split('\n').indexed)
+      {
+        'text': line,
+        'left': 0.3,
+        'top': 0.4 + index * 0.08,
+        'width': 0.4,
+        'height': 0.06,
+      },
+  ];
+
   List<MethodCall> recordDisplayCalls({String Function()? recognize}) {
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(nativeChannel, (call) async {
           calls.add(call);
-          if (call.method == 'recognizeText') return recognize?.call();
+          if (call.method == 'recognizeText') {
+            return ocr(recognize?.call() ?? '');
+          }
           if (call.method == 'startFinding') return true;
           return null;
         });
@@ -219,6 +233,147 @@ void main() {
     expect(labels(calls, 'startFinding'), isEmpty);
   });
 
+  testWidgets('a busy photo fills only the sign and offers the other lines', (
+    tester,
+  ) async {
+    final controller = await openForm(tester, structured: false);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      pickerChannel,
+      (_) async => '/local/busy.jpg',
+    );
+    Map<String, Object> at(String text, double top, double height) => {
+      'text': text,
+      'left': 0.3,
+      'top': top,
+      'width': 0.4,
+      'height': height,
+    };
+    messenger.setMockMethodCallHandler(
+      nativeChannel,
+      (call) async => call.method == 'recognizeText'
+          ? [
+              at('출구 EXIT', 0.05, 0.03),
+              at('B2', 0.36, 0.12),
+              at('C24', 0.5, 0.1),
+              at('관리사무소 02-123-4567', 0.9, 0.02),
+            ]
+          : null,
+    );
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    bool chosen(String line) => tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, line))
+        .selected;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24');
+    expect(chosen('B2'), isTrue);
+    expect(chosen('C24'), isTrue);
+    expect(chosen('출구 EXIT'), isFalse);
+    expect(find.text('사진에서 읽은 글자'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'C24'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2');
+    expect(chosen('C24'), isFalse);
+    await tester.tap(find.widgetWithText(ChoiceChip, '출구 EXIT'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 출구 EXIT');
+    await tester.enterText(label, 'B2');
+    await tester.pumpAndSettle();
+    expect(chosen('출구 EXIT'), isFalse);
+
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(controller.latest!.position, 'B2');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a retake keeps the first guess removable and adds no repeat', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    var sign = '소화전 앞';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    bool chosen(String line) => tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, line))
+        .selected;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), '소화전 앞');
+    expect(find.byType(ChoiceChip), findsNothing);
+
+    sign = 'B2\nC24';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), '소화전 앞 B2 C24');
+    await tester.tap(find.widgetWithText(ChoiceChip, '소화전 앞'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24');
+
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24');
+    expect(chosen('B2'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a line inside a longer line is not shown as chosen', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      pickerChannel,
+      (_) async => '/local/a.jpg',
+    );
+    Map<String, Object> at(String text, double top, double height) => {
+      'text': text,
+      'left': 0.3,
+      'top': top,
+      'width': 0.4,
+      'height': height,
+    };
+    messenger.setMockMethodCallHandler(
+      nativeChannel,
+      (call) async => call.method == 'recognizeText'
+          ? [at('A 구역', 0.4, 0.12), at('구역', 0.05, 0.03), at('A', 0.9, 0.03)]
+          : null,
+    );
+    final label = find.widgetWithText(TextField, '주차 위치');
+    bool chosen(String line) => tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, line))
+        .selected;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, 'A 구역');
+    expect(chosen('A 구역'), isTrue);
+    expect(chosen('구역'), isFalse);
+    expect(chosen('A'), isFalse);
+
+    // Typing a line back in selects it again instead of adding a second copy.
+    await tester.enterText(label, 'A 구');
+    await tester.pumpAndSettle();
+    expect(chosen('A 구역'), isFalse);
+    await tester.enterText(label, 'A 구역');
+    await tester.pumpAndSettle();
+    expect(chosen('A 구역'), isTrue);
+    await tester.tap(find.widgetWithText(ChoiceChip, '구역'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, 'A 구역 구역');
+    await tester.tap(find.widgetWithText(ChoiceChip, '구역'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, 'A 구역');
+    expect(chosen('A 구역'), isTrue);
+  });
+
   testWidgets('failed freeform save leaves widget and finding untouched', (
     tester,
   ) async {
@@ -252,7 +407,7 @@ void main() {
       messenger.setMockMethodCallHandler(nativeChannel, (call) async {
         if (call.method != 'recognizeText') return null;
         expect(call.arguments['path'], '/local/test-sign.jpg');
-        return 'B8\nZ42';
+        return ocr('B8\nZ42');
       });
       await tester.tap(find.text('표지판 촬영'));
       await tester.pumpAndSettle();
@@ -316,7 +471,8 @@ void main() {
       );
       messenger.setMockMethodCallHandler(
         nativeChannel,
-        (call) async => call.method == 'recognizeText' ? '엘리베이터 입구 안내' : null,
+        (call) async =>
+            call.method == 'recognizeText' ? ocr('엘리베이터 입구 안내') : null,
       );
       await tester.tap(find.text('표지판 촬영'));
       await tester.pumpAndSettle();
@@ -348,7 +504,7 @@ void main() {
       );
       messenger.setMockMethodCallHandler(
         nativeChannel,
-        (call) async => call.method == 'recognizeText' ? sign : null,
+        (call) async => call.method == 'recognizeText' ? ocr(sign) : null,
       );
       String value(String label) => tester
           .widget<TextField>(find.widgetWithText(TextField, label))

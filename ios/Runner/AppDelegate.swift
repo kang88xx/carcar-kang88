@@ -198,8 +198,8 @@ import app_links
     }
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let text = try Self.parkingText(at: URL(fileURLWithPath: path))
-        DispatchQueue.main.async { result(text) }
+        let lines = try Self.parkingText(at: URL(fileURLWithPath: path))
+        DispatchQueue.main.async { result(lines) }
       } catch {
         DispatchQueue.main.async {
           result(FlutterError(code: "ocr_failed", message: "글자를 읽지 못했어요. 직접 입력해 주세요.", details: nil))
@@ -208,18 +208,30 @@ import app_links
     }
   }
 
-  private static func parkingText(at url: URL) throws -> String {
+  /// Each line with its place in the upright photo, as fractions measured
+  /// from the top-left corner, so the app can tell the sign from small print.
+  private static func parkingText(at url: URL) throws -> [[String: Any]] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     let supported = try request.supportedRecognitionLanguages()
     request.recognitionLanguages = ["ko-KR", "en-US"].filter { supported.contains($0) }
-    func read(_ handler: VNImageRequestHandler) throws -> String {
+    func read(_ handler: VNImageRequestHandler) throws -> [[String: Any]] {
       try handler.perform([request])
-      return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+      return (request.results ?? []).compactMap { line in
+        guard let text = line.topCandidates(1).first?.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // Vision measures from the bottom-left corner.
+        let box = line.boundingBox
+        return [
+          "text": text,
+          "left": Double(box.minX), "top": Double(1 - box.maxY),
+          "width": Double(box.width), "height": Double(box.height),
+        ]
+      }
     }
     let original = try read(VNImageRequestHandler(url: url, options: [:]))
-    guard original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+    guard original.isEmpty,
           let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
           image.extent.width * image.extent.height <= 12_000_000 else { return original }
     // Vision sometimes misses white Korean lettering on a dark pillar.

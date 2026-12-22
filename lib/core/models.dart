@@ -1,3 +1,5 @@
+import 'dart:math' show max, min, sqrt;
+
 import 'package:flutter/material.dart';
 
 const defaultFloors = [
@@ -353,6 +355,154 @@ OcrSuggestion parseParkingText(
     zone: zoneCandidates.length == 1 ? zoneCandidates.single : null,
     spot: spots.length == 1 && zoneCandidates.length <= 1 ? spots.single : null,
     rawText: text,
+  );
+}
+
+/// One line of text found in a photo. Its place is a fraction of the upright
+/// photo, measured from the top-left corner.
+class OcrLine {
+  const OcrLine(
+    this.text, {
+    this.left = 0.5,
+    this.top = 0.5,
+    this.width = 0,
+    this.height = 0,
+  });
+  factory OcrLine.fromMap(Map<Object?, Object?> map) {
+    double at(String key, double missing) =>
+        (map[key] as num?)?.toDouble() ?? missing;
+    return OcrLine(
+      (map['text'] as String? ?? '').trim().replaceAll(RegExp(r'\s+'), ' '),
+      left: at('left', 0.5),
+      top: at('top', 0.5),
+      width: at('width', 0),
+      height: at('height', 0),
+    );
+  }
+  final String text;
+  final double left, top, width, height;
+}
+
+/// Chooses what goes in the location field from everything a photo contains.
+/// A pillar sign is usually the largest text near the middle of the frame. A
+/// line written like parking notation, or like this car's earlier locations,
+/// wins over an unfamiliar one up to twice its size.
+/// [picked] is in reading order; [ranked] is every line, likeliest first.
+({List<String> picked, List<String> ranked}) readSign(
+  List<OcrLine> lines, {
+  List<String> floors = defaultFloors,
+  List<String> zones = defaultZones,
+  Iterable<String> history = const [],
+}) {
+  final gap = RegExp(r'\s+');
+  final digit = RegExp(r'\d');
+  // P-27 and Q-31 are the same kind of label; 출구 and 정문 are not.
+  String shape(String token) =>
+      token.replaceAll(RegExp(r'\d+'), '0').replaceAll(RegExp('[A-Z]+'), 'A');
+  final seen = <String, int>{};
+  for (final label in history) {
+    final words = _normalizeParkingText(label).split(gap);
+    // A label this long is a whole photo of text, not a sign's wording.
+    if (words.length > 4) continue;
+    final wording = {
+      for (final token in words)
+        if (RegExp('[A-Z0-9가-힣]').hasMatch(token)) ...[
+          token,
+          if (digit.hasMatch(token) && shape(token) != '0') shape(token),
+        ],
+    };
+    for (final key in wording) {
+      seen[key] = (seen[key] ?? 0) + 1;
+    }
+  }
+  // Wording counts from its second record, so one saved mistake does not
+  // repeat itself on the next photo.
+  bool known(String key) => (seen[key] ?? 0) > 1;
+  // Phone numbers and height limits read like codes but are never the sign.
+  final notice = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
+  bool familiar(String text) =>
+      !notice.hasMatch(text) &&
+      (parseParkingText(text, floors: floors, zones: zones).found ||
+          _normalizeParkingText(text)
+              .split(gap)
+              .any(
+                (token) =>
+                    known(token) ||
+                    digit.hasMatch(token) && known(shape(token)),
+              ));
+
+  // A line too long to save cannot be the sign.
+  final signs = lines
+      .where(
+        (line) =>
+            line.text.isNotEmpty &&
+            line.text.runes.length <= maxLocationLabelLength,
+      )
+      .toList();
+  if (signs.isEmpty) return (picked: const [], ranked: const []);
+  final tallest = signs.map((line) => line.height).reduce(max);
+  double middle(OcrLine line) {
+    final dx = line.left + line.width / 2 - 0.5;
+    final dy = line.top + line.height / 2 - 0.5;
+    return (1 - sqrt(dx * dx + dy * dy) / sqrt(0.5)).clamp(0.0, 1.0);
+  }
+
+  final scores = [
+    for (final line in signs)
+      (tallest > 0 ? line.height / tallest : 1.0) *
+          (0.6 + 0.4 * middle(line)) *
+          (familiar(line.text) ? 2 : 1),
+  ];
+  final order = List.generate(signs.length, (index) => index)
+    ..sort((a, b) {
+      final byScore = scores[b].compareTo(scores[a]);
+      return byScore != 0 ? byScore : a.compareTo(b);
+    });
+
+  // A sign often spans two lines, such as B2 above C24: keep lines of a
+  // similar size that sit beside the best one.
+  bool beside(OcrLine a, OcrLine b) {
+    final unit = min(a.height, b.height);
+    return max(a.left, b.left) - min(a.left + a.width, b.left + b.width) <=
+            unit * 2 &&
+        max(a.top, b.top) - min(a.top + a.height, b.top + b.height) <=
+            unit * 1.5;
+  }
+
+  final best = signs[order.first];
+  final picked = [order.first];
+  var length = best.text.runes.length;
+  for (var grew = true; grew && picked.length < 3;) {
+    grew = false;
+    for (final index in order) {
+      final line = signs[index];
+      if (picked.any((chosen) => signs[chosen].text == line.text) ||
+          line.height < best.height * 0.5 ||
+          line.height * 0.5 > best.height ||
+          length + 1 + line.text.runes.length > maxLocationLabelLength ||
+          !picked.any((chosen) => beside(signs[chosen], line))) {
+        continue;
+      }
+      picked.add(index);
+      length += 1 + line.text.runes.length;
+      grew = true;
+      break;
+    }
+  }
+  picked.sort((a, b) {
+    final first = signs[a], second = signs[b];
+    final sameRow =
+        min(first.top + first.height, second.top + second.height) -
+            max(first.top, second.top) >
+        min(first.height, second.height) / 2;
+    final byPlace = sameRow
+        ? first.left.compareTo(second.left)
+        : first.top.compareTo(second.top);
+    return byPlace != 0 ? byPlace : a.compareTo(b);
+  });
+  return (
+    picked: {for (final index in picked) signs[index].text}.toList(),
+    ranked: {for (final index in order) signs[index].text}.toList(),
   );
 }
 

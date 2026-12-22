@@ -66,7 +66,23 @@ class MainActivity : FlutterActivity() {
                             val image = InputImage.fromFilePath(this, Uri.fromFile(File(path)))
                             val recognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
                             recognizer.process(image)
-                                .addOnSuccessListener { result.success(it.text) }
+                                .addOnSuccessListener { text ->
+                                    // Each line with its place in the upright photo, as
+                                    // fractions from the top-left corner, so the app can
+                                    // tell the sign from small print.
+                                    val sideways = image.rotationDegrees % 180 != 0
+                                    val width = (if (sideways) image.height else image.width).toDouble()
+                                    val height = (if (sideways) image.width else image.height).toDouble()
+                                    result.success(text.textBlocks.flatMap { it.lines }.map { line ->
+                                        val box = line.boundingBox
+                                        if (box == null) mapOf("text" to line.text)
+                                        else mapOf(
+                                            "text" to line.text,
+                                            "left" to box.left / width, "top" to box.top / height,
+                                            "width" to box.width() / width, "height" to box.height() / height,
+                                        )
+                                    })
+                                }
                                 .addOnFailureListener { result.error("ocr_failed", "글자를 읽지 못했어요. 직접 입력해 주세요.", null) }
                                 .addOnCompleteListener { recognizer.close() }
                         } catch (_: Exception) {

@@ -402,10 +402,14 @@ void main() {
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     final fixture = File('${Directory.systemTemp.path}/carcar-ocr-sign.png');
     await fixture.writeAsBytes(png!.buffer.asUint8List());
-    final recognized = await NativeBridge.recognizeText(
+    final lines = await NativeBridge.recognizeText(
       fixture.path,
     ).timeout(const Duration(seconds: 45));
+    final recognized = lines.map((line) => line.text).join('\n');
     final suggestion = parseParkingText(recognized);
+    expect(readSign(lines).picked.join(' '), recognized.replaceAll('\n', ' '));
+    expect(lines.every((line) => line.height > 0 && line.width > 0), isTrue);
+    expect(lines.first.top, lessThan(lines.last.top));
     expect(suggestion.floor, 'B2');
     expect(suggestion.zone, 'C');
     expect(suggestion.spot, '24');

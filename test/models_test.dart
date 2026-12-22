@@ -52,6 +52,139 @@ void main() {
     expect(restored.floors, ['B1', 'B2', 'B3', 'B4']);
     expect(restored.zones, ['A', 'B', 'C', 'D', 'E']);
   });
+  group('Sign lines chosen from a photo', () {
+    OcrLine at(String text, double top, double height, {double left = 0.3}) =>
+        OcrLine(text, left: left, top: top, width: 0.4, height: height);
+    test('keeps the large central sign and leaves small print behind', () {
+      final sign = readSign([
+        at('출구 EXIT', 0.05, 0.03),
+        at('B2', 0.36, 0.12),
+        at('C24', 0.5, 0.1),
+        at('주차장 내 서행 5km', 0.7, 0.03),
+        at('관리사무소 02-123-4567', 0.9, 0.02),
+      ]);
+      expect(sign.picked, ['B2', 'C24']);
+      expect(sign.ranked, hasLength(5));
+      expect(sign.ranked.take(2), unorderedEquals(['B2', 'C24']));
+    });
+    // Measured from iOS Vision reading rendered garage photos.
+    test('Vision output: pillar sign among exit, notice and phone lines', () {
+      final sign = readSign(const [
+        OcrLine('출구 EXIT >>', left: .072, top: .060, width: .221, height: .031),
+        OcrLine('경차 전용', left: .696, top: .186, width: .136, height: .028),
+        OcrLine('B2', left: .350, top: .354, width: .239, height: .117),
+        OcrLine('C24', left: .324, top: .555, width: .295, height: .087),
+        OcrLine(
+          '주차장 내 서행 5km',
+          left: .545,
+          top: .798,
+          width: .242,
+          height: .025,
+        ),
+        OcrLine(
+          '관리사무소 02-123-4567',
+          left: .060,
+          top: .933,
+          width: .269,
+          height: .020,
+        ),
+      ]);
+      expect(sign.picked, ['B2', 'C24']);
+    });
+    test('Vision output: custom label under a larger no-parking banner', () {
+      final sign = readSign(const [
+        OcrLine('주차금지', left: .157, top: .096, width: .607, height: .114),
+        OcrLine('103동', left: .359, top: .439, width: .246, height: .071),
+        OcrLine('P-27', left: .377, top: .539, width: .200, height: .054),
+        OcrLine('소화기', left: .062, top: .823, width: .124, height: .035),
+        OcrLine('CCTV 촬영중', left: .545, top: .914, width: .202, height: .026),
+      ]);
+      expect(sign.picked, ['103동', 'P-27']);
+    });
+    test('joins an unfamiliar building name written beside the code', () {
+      expect(readSign([at('103동', 0.4, 0.06), at('P-27', 0.48, 0.06)]).picked, [
+        '103동',
+        'P-27',
+      ]);
+    });
+    test('a larger banner does not beat a label shaped like parking', () {
+      final lines = [at('주차금지', 0.2, 0.12), at('C24', 0.5, 0.07)];
+      expect(readSign(lines).picked.first, 'C24');
+    });
+    test('earlier locations teach an apartment its own wording', () {
+      final lines = [at('소화기', 0.3, 0.06), at('동문 3열', 0.7, 0.05)];
+      expect(readSign(lines).picked, ['소화기']);
+      expect(readSign(lines, history: ['동문 7열']).picked, ['소화기']);
+      expect(readSign(lines, history: ['동문 7열', '동문 2열']).picked, ['동문 3열']);
+    });
+    test('old records holding a whole photo of text teach nothing', () {
+      final lines = [at('주차금지', 0.1, 0.114), at('P-27', 0.54, 0.054)];
+      const old = '주차금지 103동 P-27 소화기 CCTV 촬영중';
+      expect(readSign(lines, history: [old]).picked, ['P-27']);
+      expect(readSign(lines, history: [old, old]).picked, ['P-27']);
+      expect(readSign(lines, history: ['주차금지']).picked, ['P-27']);
+    });
+    test('a large bare bay number beats small notation-like print', () {
+      expect(readSign([at('127', 0.4, 0.2), at('1층 출입문', 0.8, 0.05)]).picked, [
+        '127',
+      ]);
+      final gate = [at('동문', 0.4, 0.1), at('TEL 02-123-4567', 0.7, 0.06)];
+      expect(readSign(gate).picked, ['동문']);
+      final call = [at('동문', 0.4, 0.1), at('TEL 1588-1234', 0.7, 0.06)];
+      expect(readSign(call).picked, ['동문']);
+      final limit = [at('동문', 0.4, 0.1), at('제한높이 H 2.3M', 0.7, 0.06)];
+      expect(readSign(limit).picked, ['동문']);
+    });
+    test('picked lines follow their place in the photo, not arrival', () {
+      expect(readSign([at('C24', 0.5, 0.1), at('B2', 0.36, 0.12)]).picked, [
+        'B2',
+        'C24',
+      ]);
+      final row = [
+        at('C24', 0.4, 0.1, left: 0.55),
+        OcrLine('B2', left: 0.2, top: 0.41, width: 0.2, height: 0.1),
+      ];
+      expect(readSign(row).picked, ['B2', 'C24']);
+    });
+    test('the same text read twice does not crowd out its neighbour', () {
+      final sign = readSign([
+        at('C24', 0.3, 0.06),
+        at('C24', 0.37, 0.06),
+        at('C24', 0.44, 0.06),
+        at('B2', 0.51, 0.06),
+      ]);
+      expect(sign.picked, ['C24', 'B2']);
+    });
+    test('far apart signs are not merged', () {
+      final sign = readSign([
+        at('C24', 0.45, 0.1, left: 0.3),
+        at('C25', 0.1, 0.09, left: 0),
+      ]);
+      expect(sign.picked, ['C24']);
+      expect(sign.ranked, ['C24', 'C25']);
+    });
+    test('never picks more than the location field can hold', () {
+      final long = '가' * (maxLocationLabelLength + 1);
+      expect(readSign([at(long, 0.4, 0.2)]).picked, isEmpty);
+      final picked = readSign([
+        for (var row = 0; row < 6; row++)
+          at('안내문 $row', 0.2 + row * 0.07, 0.06),
+      ]).picked;
+      expect(picked, hasLength(3));
+      expect(readSign(const []).picked, isEmpty);
+    });
+    test('lines with no known place are all still offered', () {
+      final sign = readSign(const [OcrLine('정문 옆'), OcrLine('B2')]);
+      expect(sign.ranked.first, 'B2');
+      expect(sign.picked, ['정문 옆', 'B2']);
+    });
+    test('native geometry and stray whitespace are normalised', () {
+      final line = OcrLine.fromMap({'text': ' 103동\n P-27 ', 'height': 1});
+      expect(line.text, '103동 P-27');
+      expect(line.height, 1.0);
+      expect(line.width, 0.0);
+    });
+  });
   group('Parking OCR suggestions', () {
     test('extracts floor, zone and spot from an English sign', () {
       final result = parseParkingText('B2\nC24');

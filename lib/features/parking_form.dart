@@ -34,6 +34,7 @@ class ParkingForm extends StatefulWidget {
 
 class _ParkingFormState extends State<ParkingForm> {
   String? _error, _ocrNotice, _recognizedText;
+  List<String> _lines = [];
   final _location = TextEditingController();
   final _floor = TextEditingController();
   final _zone = TextEditingController();
@@ -79,29 +80,42 @@ class _ParkingFormState extends State<ParkingForm> {
         imageQuality: 90,
       );
       if (photo == null || !mounted) return;
-      final text = await NativeBridge.recognizeText(
+      final lines = await NativeBridge.recognizeText(
         photo.path,
       ).timeout(const Duration(seconds: 30));
       if (!mounted) return;
       final vehicle = widget.controller.vehicle;
       if (vehicle == null || vehicle.id != _vehicleId) return;
-      final raw = text.trim();
+      final text = lines.map((line) => line.text).join('\n');
+      final sign = readSign(
+        lines,
+        floors: vehicle.floors,
+        zones: vehicle.zones,
+        history: widget.controller.records.map((r) => r.locationLabel),
+      );
+      // The chosen lines lead so a wrong guess is one tap from the right one,
+      // and lines kept from an earlier photo can still be taken out.
+      _lines = {
+        ...sign.picked,
+        ..._held().keys,
+        ...sign.ranked,
+      }.take(6).toList();
       if (!_structured) {
-        final line = raw.replaceAll(RegExp(r'\s+'), ' ');
         setState(() {
-          _recognizedText = raw;
-          if (line.isEmpty) {
+          _recognizedText = text;
+          if (sign.picked.isEmpty) {
             _ocrNotice = '글자를 읽지 못했어요. 다시 찍거나 위치를 입력해 주세요.';
             return;
           }
-          final previous = _location.text.trim();
-          if (previous.isEmpty) {
-            _location.text = line;
-          } else if (previous != line && !previous.endsWith(' $line')) {
-            _location.text = '$previous $line';
-          }
+          // Floor and zone can be on separate signs.
+          _location.text = [
+            _location.text.trim(),
+            ...sign.picked.where((line) => !_hasLine(line)),
+          ].where((part) => part.isNotEmpty).join(' ');
           _dirty = true;
-          _ocrNotice = '사진에서 읽은 위치예요. 필요한 부분만 남기고 저장해 주세요.';
+          _ocrNotice = _lines.length > 1
+              ? '사진에서 읽은 위치예요. 다르면 아래에서 골라 주세요.'
+              : '사진에서 읽은 위치예요. 확인하고 저장해 주세요.';
         });
         return;
       }
@@ -200,6 +214,7 @@ class _ParkingFormState extends State<ParkingForm> {
   Widget build(BuildContext context) {
     final vehicle = widget.controller.vehicle;
     final locked = _busy || _scanning;
+    final held = _held();
     return PopScope(
       canPop: !_busy && !_scanning && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -266,7 +281,20 @@ class _ParkingFormState extends State<ParkingForm> {
             ),
             const SizedBox(height: 16),
             if (_ocrNotice != null) StatusNotice(_ocrNotice!),
-            if (_recognizedText?.isNotEmpty == true)
+            if (!_structured && _lines.length > 1)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final line in _lines)
+                    ChoiceChip(
+                      label: Text(line, overflow: TextOverflow.ellipsis),
+                      selected: held.containsKey(line),
+                      onSelected: locked ? null : (_) => _toggleLine(line),
+                    ),
+                ],
+              )
+            else if (_structured && _recognizedText?.isNotEmpty == true)
               ExpansionTile(
                 title: const Text('사진에서 읽은 글자'),
                 tilePadding: EdgeInsets.zero,
@@ -360,6 +388,42 @@ class _ParkingFormState extends State<ParkingForm> {
       ],
     ],
   );
+
+  String get _spaced =>
+      ' ${_location.text.trim().replaceAll(RegExp(r'\s+'), ' ')} ';
+
+  bool _hasLine(String line) => _spaced.contains(' $line ');
+
+  /// The offered lines the field holds and where. Longest first, so 구역
+  /// inside "A 구역" is not counted as a line of its own.
+  Map<String, int> _held() {
+    var text = _spaced;
+    final held = <String, int>{};
+    for (final line in [
+      ..._lines,
+    ]..sort((a, b) => b.length.compareTo(a.length))) {
+      final at = text.indexOf(' $line ');
+      if (at < 0) continue;
+      held[line] = at;
+      text = text.replaceRange(
+        at + 1,
+        at + 1 + line.length,
+        '\u0000' * line.length,
+      );
+    }
+    return held;
+  }
+
+  void _toggleLine(String line) {
+    HapticFeedback.selectionClick();
+    final at = _held()[line];
+    _location.text =
+        (at == null
+                ? '$_spaced$line'
+                : _spaced.replaceRange(at, at + line.length + 1, ''))
+            .trim();
+    _edited('');
+  }
 
   void _edited(String _) {
     setState(() {

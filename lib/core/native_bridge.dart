@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'models.dart';
+
 /// Ephemeral Apple credentials. Never persist these in preferences or logs.
 class AppleCredential {
   const AppleCredential({
@@ -254,17 +256,21 @@ class NativeBridge {
     return state;
   }
 
-  static Future<String> recognizeText(String path) async {
+  static Future<List<OcrLine>> recognizeText(String path) async {
     if (!supportsOcr) {
       throw PlatformException(
         code: 'unsupported',
         message: '휴대폰 앱에서 사진 인식을 사용할 수 있어요.',
       );
     }
-    return await _channel.invokeMethod<String>('recognizeText', {
-          'path': path,
-        }) ??
-        '';
+    final lines = await _channel.invokeListMethod<Map<Object?, Object?>>(
+      'recognizeText',
+      {'path': path},
+    );
+    return (lines ?? const [])
+        .map(OcrLine.fromMap)
+        .where((line) => line.text.isNotEmpty)
+        .toList();
   }
 
   static String? iconForFloor(String? floor) {
