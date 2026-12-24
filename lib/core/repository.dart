@@ -10,6 +10,9 @@ import 'native_bridge.dart' show AppleCredential;
 import 'account_deletion.dart';
 export 'account_deletion.dart';
 
+/// How much of the history a load brings to the device.
+const recordHistoryLimit = 200;
+
 abstract class ParkingRepository {
   bool get isDemo;
   String get userId;
@@ -109,7 +112,7 @@ class SupabaseParkingRepository implements ParkingRepository {
               .eq('vehicle_id', vehicleId)
               .order('created_at', ascending: false)
               .order('id', ascending: false)
-              .limit(200))
+              .limit(recordHistoryLimit))
           .map(ParkingRecord.fromJson)
           .toList();
   @override
@@ -759,12 +762,27 @@ bool isPlateError(Object error) =>
     (error.message.contains('plate_already_registered') ||
         error.message.contains('invalid_plate'));
 
+/// Ends a change the server does not answer, so the sheet waiting for it can be
+/// closed or tried again.
+Future<T> answeredWithin<T>(Duration limit, Future<T> request) async {
+  try {
+    return await request.timeout(limit);
+  } on TimeoutException {
+    throw const AppException('응답이 늦어지고 있어요. 연결을 확인하고 다시 시도해 주세요.');
+  }
+}
+
+const connectionProblem = '연결이 불안정해요. 다시 시도해 주세요.';
+
+/// A 5xx answer, or the PostgREST and database codes that are sent with one.
+final _serverFailure = RegExp(r'^(5\d\d|PGRST00\d|(08|53|57|58|XX)\w{3})$');
+
 String friendlyError(Object error) {
   if (error is AppException) return error.message;
   if (error is AppleDisconnectFailure) return error.message;
   // A session renewal that could not reach the server is a connection
   // problem, not a sign-in the user has to repeat.
-  if (error is AuthRetryableFetchException) return '연결이 불안정해요. 다시 시도해 주세요.';
+  if (error is AuthRetryableFetchException) return connectionProblem;
   if (error is AuthException) return '로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.';
   if (error is PostgrestException) {
     if (error.message.contains('already_has_vehicle')) {
@@ -784,6 +802,13 @@ String friendlyError(Object error) {
     if (error.code == '22023' || error.code == '23514') {
       return '입력한 내용이 허용된 형식인지 확인해 주세요.';
     }
+    if (error.code == 'PGRST303') return '로그인이 만료됐어요. 다시 로그인해 주세요.';
+    if (_serverFailure.hasMatch(error.code ?? '')) {
+      return '서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+    }
   }
-  return '연결이 불안정해요. 다시 시도해 주세요.';
+  if (error is PlatformException && error.code.startsWith('apple_')) {
+    return 'Apple 로그인을 완료하지 못했어요. 다시 시도해 주세요.';
+  }
+  return connectionProblem;
 }

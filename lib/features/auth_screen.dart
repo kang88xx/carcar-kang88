@@ -23,8 +23,12 @@ class AuthScreen extends StatefulWidget {
     this.onGoogleSignIn,
     this.onAppleSignIn,
     this.createAppleAuth,
+    this.hasDemoRecords = false,
   });
   final SupabaseClient? client;
+
+  /// A demo was started before and its records are still on this device.
+  final bool hasDemoRecords;
   final Future<void> Function() onDemo;
   final Future<bool> Function()? onGoogleSignIn;
   final Future<AppleCredential?> Function()? onAppleSignIn;
@@ -169,6 +173,18 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  Future<void> _demo() async {
+    setState(() {
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await widget.onDemo();
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = friendlyError(error));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -203,82 +219,95 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     ),
   );
-  Widget _intro() => LayoutBuilder(
-    builder: (context, constraints) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Brand(large: true),
-        const SizedBox(height: 24),
-        MediaQuery.withClampedTextScaling(
-          maxScaleFactor: headlineMaxTextScale,
-          child: Text(
-            '우리 차,\n어디에 주차했더라?',
-            style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-              fontSize: constraints.maxWidth < 312 ? 28 : 36,
+
+  /// Stops growing early, so large text still finds a way to sign in.
+  Widget _intro() => MediaQuery.withClampedTextScaling(
+    maxScaleFactor: headlineMaxTextScale,
+    child: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Brand(large: true),
+          const SizedBox(height: 24),
+          // Shrinks instead of breaking inside a word.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '우리 차,\n어디에 주차했더라?',
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                fontSize: constraints.maxWidth < 312 ? 28 : 36,
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          '한 번 기록하면, 온 가족이 알아요.',
-          style: TextStyle(color: Palette.muted, fontSize: 16, height: 1.7),
-        ),
-        const SizedBox(height: 18),
-        // The same sign the home screen shows after the first record.
-        ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: const ColoredBox(
-            color: Palette.ink,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(22, 10, 22, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'B2 C24',
-                        style: TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                          letterSpacing: -1.4,
-                          color: Colors.white,
+          const SizedBox(height: 14),
+          const KeepAllText(
+            '한 번 기록하면, 온 가족이 알아요.',
+            style: TextStyle(color: Palette.muted, fontSize: 16, height: 1.7),
+          ),
+          const SizedBox(height: 18),
+          // The same sign the home screen shows after the first record.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: const ColoredBox(
+              color: Palette.ink,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, 10, 22, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'B2 C24',
+                          style: TextStyle(
+                            fontSize: 40,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            letterSpacing: -1.4,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '예시 · 오늘 18:40 엄마님 기록',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: Palette.onInkMuted,
+                        DefaultTextStyle(
+                          style: TextStyle(
+                            fontFamily: 'NotoSansKR',
+                            fontSize: 13,
+                            height: 1.5,
+                            color: Palette.onInkMuted,
+                          ),
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              Text('예시'),
+                              Text('오늘 18:40'),
+                              Text('엄마님 기록'),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(22, 0, 22, 10),
-                  child: HazardStripe(height: 5),
-                ),
-              ],
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, 0, 22, 10),
+                    child: HazardStripe(height: 5),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
   Widget _formPanel() => Surface(
     padding: const EdgeInsets.all(24),
-    radius: 28,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.client == null) ...[
           Text('주디를 먼저 만나보세요', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          const Text(
+          const KeepAllText(
             '가입 없이 화면과 주차 기록을 체험할 수 있어요.',
             style: TextStyle(color: Palette.muted, height: 1.6),
           ),
@@ -326,20 +355,20 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
           const SizedBox(height: 12),
           TextButton(
-            onPressed: _busy ? null : widget.onDemo,
-            child: const Text('가입 없이 먼저 둘러보기'),
+            onPressed: _busy ? null : _demo,
+            child: Text(widget.hasDemoRecords ? '이어서 체험하기' : '가입 없이 먼저 둘러보기'),
           ),
         ] else ...[
           BusyButton(
-            label: '체험 시작하기',
+            label: widget.hasDemoRecords ? '이어서 체험하기' : '체험 시작하기',
             icon: Icons.arrow_forward_rounded,
-            onPressed: widget.onDemo,
+            onPressed: _demo,
           ),
           const SizedBox(height: 12),
-          const Text(
+          const KeepAllText(
             '체험 기록은 이 기기에만 저장돼요.\n실제 가족 공유는 로그인 후 사용할 수 있어요.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Palette.muted, fontSize: 12, height: 1.7),
+            style: AppText.caption,
           ),
         ],
       ],
@@ -453,7 +482,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 8),
-                      const Text('앞으로 로그인할 때 사용할 비밀번호를 정해 주세요.'),
+                      const KeepAllText('앞으로 로그인할 때 사용할 비밀번호를 정해 주세요.'),
                       const SizedBox(height: 24),
                       if (_error != null) StatusNotice(_error!, error: true),
                       if (_changed)

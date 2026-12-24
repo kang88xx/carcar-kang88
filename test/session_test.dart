@@ -394,7 +394,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('우리 가족의 차 한 대'), findsOneWidget);
+      expect(find.text('차량을 연결해 주세요'), findsOneWidget);
       await tester.tap(find.text('설정'));
       await tester.pumpAndSettle();
       expect(find.text('개인정보 처리 안내'), findsOneWidget);
@@ -425,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('주차 위치를 불러오지 못했어요'), findsOneWidget);
       expect(find.text('연결을 확인한 뒤 다시 시도해 주세요.'), findsOneWidget);
-      expect(find.text('우리 가족의 차 한 대'), findsNothing);
+      expect(find.text('차량을 연결해 주세요'), findsNothing);
       expect(find.text('새 차량 등록'), findsNothing);
       expect(find.text('받은 초대로 참여'), findsNothing);
       // One message for one problem: the banner does not repeat it.
@@ -464,7 +464,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('우리 가족의 차 한 대'), findsOneWidget);
+    expect(find.text('차량을 연결해 주세요'), findsOneWidget);
     repository.offline = true;
     await tester.tap(find.byTooltip('최신 위치 새로고침'));
     await tester.pumpAndSettle();
@@ -474,7 +474,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('주차 위치를 불러오지 못했어요'), findsNothing);
-    expect(find.text('우리 가족의 차 한 대'), findsOneWidget);
+    expect(find.text('차량을 연결해 주세요'), findsOneWidget);
     expect(find.text('새 차량 등록'), findsOneWidget);
     expect(find.text('받은 초대로 참여'), findsOneWidget);
     expect(tester.takeException(), isNull);

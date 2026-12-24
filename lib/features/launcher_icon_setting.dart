@@ -35,17 +35,17 @@ class _LauncherIconSettingState extends State<LauncherIconSetting> {
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
+            const KeepAllText(
               '주차 기둥 모양의 앱 아이콘에 저장한 층을 표시해요. 지상 F1~F5와 지하 B1~B6을 지원해요.',
             ),
             const SizedBox(height: 12),
-            const Text(
+            const KeepAllText(
               '문구에서 층을 하나로 확인하기 어렵거나 지원 범위를 벗어나면 기둥에 P를 표시해요. 다른 가족이 남긴 위치는 앱을 다시 열 때 반영해요.',
             ),
             const SizedBox(height: 12),
-            const Text(
+            const KeepAllText(
               '홈 화면에 반영되는 시점은 기기에 따라 다를 수 있어요.',
-              style: TextStyle(fontSize: 12, height: 1.6, color: Palette.muted),
+              style: AppText.caption,
             ),
           ],
         ),

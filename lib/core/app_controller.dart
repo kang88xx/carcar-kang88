@@ -40,6 +40,25 @@ class AppController extends ChangeNotifier {
   bool _syncingIcon = false, _iconPending = false;
   bool loading = true, saving = false;
   DateTime? lastSynced;
+
+  /// When the server confirmed the copy restored from this device. Null for a
+  /// copy kept by a version that did not store it.
+  DateTime? lastSeenAt;
+
+  /// A car shared by someone else is no longer available to this account, and
+  /// this account did not leave it.
+  bool shareEnded = false;
+  bool _sharedCar = false;
+
+  /// Asked to leave, answer unknown. Kept with the copy on this device, so a
+  /// restart does not call the user's own leaving an ended share.
+  bool _leaveRequested = false;
+
+  /// A join without a car whose answer never arrived.
+  String? _unansweredJoin;
+
+  /// The invitation of such a join, once the server showed its car after all.
+  String? lateJoin;
   bool _disposed = false;
   bool get isDisposed => _disposed;
   int _generation = 0;
@@ -82,6 +101,10 @@ class AppController extends ChangeNotifier {
             owner: member['owner'] as bool,
           ),
       ];
+      final syncedAt = data['syncedAt'];
+      lastSeenAt = syncedAt is String ? DateTime.tryParse(syncedAt) : null;
+      _leaveRequested = data['leaveRequested'] == true;
+      _sharedCar = seen.ownerId != repository.userId && !_leaveRequested;
       vehicles = [seen];
       selectedId = seen.id;
       records = seenRecords;
@@ -91,7 +114,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _rememberLastSeen() {
+  Future<void> _rememberLastSeen() async {
     final prefs = preferences;
     // A controller that was replaced must not touch the next account's copy.
     if (prefs == null || isDemo || _disposed) return;
@@ -104,6 +127,8 @@ class AppController extends ChangeNotifier {
         lastSeenKey,
         jsonEncode({
           'userId': repository.userId,
+          'syncedAt': (lastSynced ?? lastSeenAt)?.toUtc().toIso8601String(),
+          'leaveRequested': _leaveRequested,
           'vehicle': current.toJson(),
           'records': [for (final r in records.take(30)) r.toJson()],
           'members': [
@@ -114,7 +139,7 @@ class AppController extends ChangeNotifier {
       );
     }
     // The copy is a convenience; failing to keep it never fails a load or save.
-    unawaited(write.catchError((Object _) => false));
+    await write.catchError((Object _) => false);
   }
 
   Future<void> initialize() async {
@@ -157,7 +182,15 @@ class AppController extends ChangeNotifier {
       members = newMembers;
       error = null;
       lastSynced = DateTime.now();
-      _rememberLastSeen();
+      shareEnded = selected == null && (_sharedCar || shareEnded);
+      _sharedCar = selected != null && selected.ownerId != repository.userId;
+      _leaveRequested = false;
+      unawaited(_rememberLastSeen());
+      if (_sharedCar && _unansweredJoin != null) {
+        lateJoin = _unansweredJoin;
+        _unansweredJoin = null;
+        unawaited(_nameJoiner().then((_) => _disposed ? null : refresh()));
+      }
       await _syncSnapshot();
     } on Object catch (e) {
       if (_disposed || generation != _generation) return;
@@ -168,7 +201,7 @@ class AppController extends ChangeNotifier {
         records = [];
         members = [];
         selectedId = null;
-        _rememberLastSeen();
+        unawaited(_rememberLastSeen());
         await _syncSnapshot();
       }
     } finally {
@@ -231,7 +264,7 @@ class AppController extends ChangeNotifier {
             .toList();
         error = null;
         lastSynced = DateTime.now();
-        _rememberLastSeen();
+        unawaited(_rememberLastSeen());
         await _syncSnapshot();
       }
       unawaited(refresh());
@@ -243,7 +276,7 @@ class AppController extends ChangeNotifier {
         members = [];
         selectedId = null;
         error = friendlyError(failure);
-        _rememberLastSeen();
+        unawaited(_rememberLastSeen());
         await _syncSnapshot();
       }
       rethrow;
@@ -262,11 +295,14 @@ class AppController extends ChangeNotifier {
     if (_disposed) throw const AppException('로그인 상태가 바뀌었어요. 다시 시도해 주세요.');
     final String id;
     try {
-      id = await repository.createVehicle(
-        apartment.trim(),
-        plate.trim(),
-        name.trim(),
-        nickname.trim(),
+      id = await answeredWithin(
+        saveTimeout,
+        repository.createVehicle(
+          apartment.trim(),
+          plate.trim(),
+          name.trim(),
+          nickname.trim(),
+        ),
       );
     } on Object catch (failure) {
       // Only the same plate means the first attempt went through; a car
@@ -279,7 +315,30 @@ class AppController extends ChangeNotifier {
       }
       rethrow;
     }
+    await _loadConnected(id);
+  }
+
+  /// The server confirmed a car for this account. If the load that follows
+  /// fails, having no car here is unknown, not an answer.
+  Future<void> _loadConnected(String? id) async {
+    if (vehicle == null) lastSynced = null;
     await refresh(select: id);
+  }
+
+  /// Once the server confirms the removal the member is no longer listed, even
+  /// when the reload that follows cannot reach the server.
+  Future<void> removeMember(String userId) async {
+    await answeredWithin(
+      saveTimeout,
+      repository.removeMember(vehicle!.id, userId),
+    );
+    if (_disposed) return;
+    // A load that started before the removal must not list the member again.
+    _generation++;
+    loading = false;
+    members = members.where((m) => m.id != userId).toList();
+    unawaited(_rememberLastSeen());
+    _notify();
   }
 
   /// Once the server confirms leaving, nothing of that car stays on this
@@ -287,15 +346,20 @@ class AppController extends ChangeNotifier {
   Future<void> leave() async {
     final current = vehicle;
     if (current == null) return;
-    await repository.leave(current.id);
+    _sharedCar = false;
+    _leaveRequested = true;
+    await _rememberLastSeen();
     if (_disposed) return;
+    await answeredWithin(saveTimeout, repository.leave(current.id));
+    if (_disposed) return;
+    _sharedCar = _leaveRequested = shareEnded = false;
     _generation++;
     loading = false;
     vehicles = vehicles.where((v) => v.id != current.id).toList();
     selectedId = vehicles.firstOrNull?.id;
     records = [];
     members = [];
-    _rememberLastSeen();
+    unawaited(_rememberLastSeen());
     notifyListeners();
     await _syncSnapshot();
   }
@@ -310,17 +374,30 @@ class AppController extends ChangeNotifier {
 
   Future<void> join(String code) async {
     if (_disposed) throw const AppException('로그인 상태가 바뀌었어요. 다시 시도해 주세요.');
-    final outside = vehicle == null;
+    // Trying again after a late success is still the same join.
+    final outside = vehicle == null || code == lateJoin;
+    _unansweredJoin = null;
     String? id;
     try {
-      id = await repository.join(code);
-    } on AppException catch (failure) {
+      id = await answeredWithin(saveTimeout, repository.join(code));
+    } on Object catch (failure) {
       final answered =
           failure is InvalidInviteException ||
-          failure.message.contains('이미 연결된 차량');
-      // A car that was already here before this attempt proves nothing.
-      if (!(answered && outside && await _alreadyConnected())) rethrow;
+          friendlyError(failure).contains('이미 연결된 차량');
+      // A car that was already here before this attempt proves nothing. One
+      // that appeared while waiting for the answer is the answer.
+      final joined =
+          outside && (_sharedCar || answered && await _alreadyConnected());
+      if (!joined) {
+        if (outside && !answered) _unansweredJoin = code;
+        rethrow;
+      }
     }
+    await _nameJoiner();
+    await _loadConnected(id);
+  }
+
+  Future<void> _nameJoiner() async {
     // The server names a joiner without a profile '가족'. Only after it has
     // confirmed the membership, replace that placeholder with the sign-in
     // account name; a name the member chose is never overwritten, and a
@@ -338,7 +415,6 @@ class AppController extends ChangeNotifier {
         // The name is optional and can be set later in settings.
       }
     }
-    await refresh(select: id);
   }
 
   Map<String, dynamic> get snapshot => {

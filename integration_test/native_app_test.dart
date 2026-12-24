@@ -80,6 +80,9 @@ void main() {
     expect(recordButton.hitTestable(), findsOneWidget);
     await tester.tap(recordButton);
     await settle();
+    // The places offered above can push these below the fold of a small phone.
+    await tester.ensureVisible(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('층·구역으로 입력'));
     await tester.pumpAndSettle();
     if (Platform.isIOS) {
@@ -107,8 +110,11 @@ void main() {
       binding.reportData!['iosParkingGroupsStayOnOneRow'] = true;
       await binding.takeScreenshot('native-parking-groups');
     }
-    await tester.tap(find.widgetWithText(ChoiceChip, 'B3'));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'D'));
+    for (final label in ['B3', 'D']) {
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, label));
+    }
     await tester.pump();
     await tester.enterText(find.widgetWithText(TextField, '주차 번호 (선택)'), '52');
     await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');

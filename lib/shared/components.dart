@@ -1,6 +1,60 @@
 import 'package:flutter/material.dart';
 import '../app/theme.dart';
 
+const _joiner = '\u2060';
+final _latin = RegExp(r'^[A-Za-z0-9]$');
+
+/// [text] with its words held together: Korean may break between any two
+/// syllables, so a word joiner (U+2060) goes between the characters of a word
+/// and a line ends only at a space. Latin letters and digits never break
+/// between themselves and keep their kerning.
+String keepWords(String text) {
+  final out = StringBuffer();
+  var previous = ' ';
+  for (final character in text.characters) {
+    if (previous.trim().isNotEmpty &&
+        character.trim().isNotEmpty &&
+        previous != _joiner &&
+        character != _joiner &&
+        !(_latin.hasMatch(previous) && _latin.hasMatch(character))) {
+      out.write(_joiner);
+    }
+    out.write(character);
+    previous = character;
+  }
+  return out.toString();
+}
+
+/// Sentences that wrap only between words. [data] stays the written text, for
+/// screen readers and for anything that looks the text up. A word longer than
+/// the line still breaks where it must.
+class KeepAllText extends Text {
+  const KeepAllText(
+    super.data, {
+    super.key,
+    super.style,
+    super.textAlign,
+    super.maxLines,
+    super.overflow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final joined = keepWords(data!);
+    if (joined == data) return super.build(context);
+    return Text(
+      joined,
+      // Letter spacing would also be added after every joiner.
+      style: (style ?? const TextStyle()).copyWith(letterSpacing: 0),
+      textAlign: textAlign,
+      softWrap: true,
+      maxLines: maxLines,
+      overflow: overflow,
+      semanticsLabel: data,
+    );
+  }
+}
+
 /// App name beside the parking pillar used on the launcher.
 class Brand extends StatelessWidget {
   const Brand({super.key, this.large = false, this.location});
@@ -176,10 +230,7 @@ class GroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 6, bottom: 8),
-    child: Text(
-      text,
-      style: const TextStyle(fontSize: 13, color: Palette.muted),
-    ),
+    child: KeepAllText(text, style: AppText.caption),
   );
 }
 
@@ -194,12 +245,6 @@ class RowDivider extends StatelessWidget {
 }
 
 const _rowPadding = EdgeInsets.symmetric(horizontal: 18, vertical: 4);
-const _rowTitle = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
-const _rowSubtitle = TextStyle(
-  fontSize: 12.5,
-  color: Palette.muted,
-  height: 1.6,
-);
 
 /// Tappable row inside a white card group with icon, chevron and subtitle.
 class ActionRow extends StatelessWidget {
@@ -227,12 +272,12 @@ class ActionRow extends StatelessWidget {
       contentPadding: _rowPadding,
       minVerticalPadding: 12,
       leading: icon == null ? null : Icon(icon, color: color, size: 23),
-      title: Text(title, style: _rowTitle.copyWith(color: color)),
+      title: KeepAllText(title, style: AppText.label.copyWith(color: color)),
       subtitle: subtitle == null
           ? null
           : Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(subtitle!, style: _rowSubtitle),
+              padding: const EdgeInsets.only(top: 4),
+              child: KeepAllText(subtitle!, style: AppText.caption),
             ),
       trailing:
           trailing ??
@@ -263,15 +308,26 @@ class SwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
   @override
-  Widget build(BuildContext context) => SwitchListTile.adaptive(
+  Widget build(BuildContext context) => SwitchListTile(
     contentPadding: _rowPadding,
-    secondary: icon == null ? null : Icon(icon, size: 23),
-    title: Text(title, style: _rowTitle),
+    secondary: icon == null
+        ? null
+        : Icon(
+            icon,
+            size: 23,
+            color: onChanged == null ? Palette.muted : Palette.ink,
+          ),
+    title: KeepAllText(
+      title,
+      style: AppText.label.copyWith(
+        color: onChanged == null ? Palette.muted : Palette.ink,
+      ),
+    ),
     subtitle: subtitle == null
         ? null
         : Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(subtitle!, style: _rowSubtitle),
+            padding: const EdgeInsets.only(top: 4),
+            child: KeepAllText(subtitle!, style: AppText.caption),
           ),
     value: value,
     onChanged: onChanged,
@@ -320,7 +376,6 @@ class SheetDialog extends StatelessWidget {
     this.closeTooltip = '닫기',
     this.onClose,
     this.maxWidth = 540,
-    this.horizontalPadding = 24,
   });
   final String title;
   final String? subtitle;
@@ -332,7 +387,6 @@ class SheetDialog extends StatelessWidget {
   final String closeTooltip;
   final VoidCallback? onClose;
   final double maxWidth;
-  final double horizontalPadding;
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
@@ -378,9 +432,9 @@ class SheetDialog extends StatelessWidget {
                 children: [
                   Padding(
                     padding: EdgeInsets.fromLTRB(
-                      horizontalPadding,
+                      sheetGutter,
                       sheet ? 16 : 24,
-                      horizontalPadding,
+                      sheetGutter,
                       0,
                     ),
                     child: MediaQuery.withClampedTextScaling(
@@ -390,11 +444,7 @@ class SheetDialog extends StatelessWidget {
                           Expanded(
                             child: Semantics(
                               header: true,
-                              child: Text(
-                                title,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontSize: sheet ? 20 : 22),
-                              ),
+                              child: Text(title, style: AppText.title),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -409,9 +459,9 @@ class SheetDialog extends StatelessWidget {
                   Flexible(
                     child: SingleChildScrollView(
                       padding: EdgeInsets.fromLTRB(
-                        horizontalPadding + (sheet ? padding.left : 0),
+                        sheetGutter + (sheet ? padding.left : 0),
                         subtitle == null ? 16 : 6,
-                        horizontalPadding + (sheet ? padding.right : 0),
+                        sheetGutter + (sheet ? padding.right : 0),
                         pinnedFooter ? 16 : 16 + (sheet ? padding.bottom : 0),
                       ),
                       child: Column(
@@ -419,14 +469,7 @@ class SheetDialog extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (subtitle != null) ...[
-                            Text(
-                              subtitle!,
-                              style: const TextStyle(
-                                color: Palette.muted,
-                                fontSize: 13,
-                                height: 1.4,
-                              ),
-                            ),
+                            KeepAllText(subtitle!, style: AppText.caption),
                             const SizedBox(height: 12),
                           ],
                           child,
@@ -442,9 +485,9 @@ class SheetDialog extends StatelessWidget {
                     const Divider(),
                     Padding(
                       padding: EdgeInsets.fromLTRB(
-                        horizontalPadding + (sheet ? padding.left : 0),
+                        sheetGutter + (sheet ? padding.left : 0),
                         12,
-                        horizontalPadding + (sheet ? padding.right : 0),
+                        sheetGutter + (sheet ? padding.right : 0),
                         12 + (sheet ? padding.bottom : 0),
                       ),
                       child: footer,
@@ -466,7 +509,10 @@ class StatusNotice extends StatelessWidget {
   final bool error;
   final VoidCallback? onRetry;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) =>
+      Semantics(container: true, liveRegion: true, child: _box());
+
+  Widget _box() => Container(
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
     decoration: BoxDecoration(
@@ -482,11 +528,9 @@ class StatusNotice extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(
+          child: KeepAllText(
             text,
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.55,
+            style: AppText.caption.copyWith(
               color: error ? Palette.roseInk : Palette.ink,
             ),
           ),
@@ -517,7 +561,7 @@ class EmptyState extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 12),
+    padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 4),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -530,16 +574,19 @@ class EmptyState extends StatelessWidget {
           child: Icon(icon, size: 34, color: Palette.ink),
         ),
         const SizedBox(height: 20),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge,
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: headlineMaxTextScale,
+          child: KeepAllText(
+            title,
+            textAlign: TextAlign.center,
+            style: AppText.title,
+          ),
         ),
         const SizedBox(height: 8),
-        Text(
+        KeepAllText(
           description,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Palette.muted, height: 1.6),
+          style: AppText.body.copyWith(color: Palette.muted),
         ),
         if (action != null) ...[const SizedBox(height: 24), action!],
       ],
@@ -548,30 +595,50 @@ class EmptyState extends StatelessWidget {
 }
 
 void showMessage(BuildContext context, String text) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      // It lies over the screen it talks about, so it may not fill it.
+      content: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: metaMaxTextScale,
+        child: KeepAllText(text),
+      ),
+    ),
+  );
 }
 
+/// [destructive] marks a confirmation that deletes, removes or leaves, so it
+/// does not look like the primary action of a screen. [prefersCancel] makes
+/// staying the prominent choice and [action] the quiet one.
 Future<bool> confirmAction(
   BuildContext context, {
   required String title,
   required String message,
   String action = '확인',
+  String cancel = '취소',
+  bool destructive = false,
+  bool prefersCancel = false,
 }) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title),
+        title: KeepAllText(title),
         // A long warning stays readable in full on a small phone.
         scrollable: true,
-        content: Text(message),
+        content: KeepAllText(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('취소'),
+            onPressed: () => Navigator.pop(context, prefersCancel),
+            child: Text(prefersCancel ? action : cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: Palette.roseInk,
+                    foregroundColor: Colors.white,
+                  )
+                : null,
+            onPressed: () => Navigator.pop(context, !prefersCancel),
+            child: Text(prefersCancel ? cancel : action),
           ),
         ],
       ),
@@ -607,7 +674,7 @@ class BusyButton extends StatelessWidget {
                 height: 22,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Palette.muted,
+                  color: Palette.disabledInk,
                 ),
               ),
             )

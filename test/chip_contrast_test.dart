@@ -84,5 +84,13 @@ void main() {
     expect(ratio(Palette.onInkMuted, Palette.ink), greaterThanOrEqualTo(7));
     expect(ratio(Palette.ink, Palette.signal), greaterThanOrEqualTo(7));
     expect(ratio(Palette.roseInk, Palette.rose), greaterThanOrEqualTo(4.5));
+    expect(ratio(Colors.white, Palette.roseInk), greaterThanOrEqualTo(4.5));
+    // Progress on the photo button while it reads.
+    expect(
+      ratio(Palette.accentDeep, Palette.highlight),
+      greaterThanOrEqualTo(4.5),
+    );
+    // The outline of an off switch is a shape, not text.
+    expect(ratio(Palette.switchOutline, Colors.white), greaterThanOrEqualTo(3));
   });
 }

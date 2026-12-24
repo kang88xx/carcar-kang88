@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:carcar/core/models.dart';
+import 'package:carcar/core/repository.dart';
 import 'package:carcar/features/auth_screen.dart';
 import 'package:carcar/features/shell.dart';
 import 'package:carcar/main.dart';
@@ -24,6 +26,23 @@ class _LogoutRepository extends SessionRepository {
     signOutCalls++;
     await auth.signOut();
     await completion?.future;
+  }
+}
+
+/// The real repository type, so the app also runs device notifications. The
+/// client under it answers nothing, as without a connection.
+class _OfflineRepository extends SupabaseParkingRepository {
+  _OfflineRepository(super.client);
+  @override
+  Future<List<Vehicle>> vehicles() async => [];
+  @override
+  void watch(void Function() onChange) {}
+  @override
+  Future<void> dispose() async {}
+  @override
+  Future<void> signOut() async {
+    await client.auth.signOut();
+    throw StateError('offline');
   }
 }
 
@@ -169,6 +188,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     auth.dispose();
   });
+
+  testWidgets('an unconfirmed alert cleanup is reported after signing out', (
+    tester,
+  ) async {
+    final auth = TestAuth()..signInAs('A');
+    await tester.pumpWidget(
+      CarcarApp(
+        preferences: await SharedPreferences.getInstance(),
+        client: TestClient(auth),
+        repositoryFactory: _OfflineRepository.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final shell = tester.widget<AppShell>(find.byType(AppShell));
+    await shell.onLogout().catchError((Object _) {});
+    await tester.pumpAndSettle();
+    expect(find.byType(AuthScreen), findsOneWidget);
+    expect(find.textContaining('서버 연결 해제를 확인하지 못했어요'), findsOneWidget);
+    auth.signInAs('A');
+    await tester.pumpAndSettle();
+    await auth.signOut();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('서버 연결 해제를 확인하지 못했어요'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    auth.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('late A logout completion does not clear B', (tester) async {
     final auth = TestAuth()..signInAs('A');

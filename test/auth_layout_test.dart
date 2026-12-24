@@ -87,6 +87,59 @@ void main() {
   }
 
   testWidgets(
+    'the first sign-in button shows unscrolled at 320x568 with 2x text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 20);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(),
+          home: AuthScreen(client: SignedOutClient(), onDemo: () async {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = find.byWidgetPredicate((w) => w is ButtonStyleButton).first;
+      expect(tester.getRect(first).bottom, lessThanOrEqualTo(568));
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
+  testWidgets('the headline never breaks inside a word at 320px with 2x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: AuthScreen(client: SignedOutClient(), onDemo: () async {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const headline = '우리 차,\n어디에 주차했더라?';
+    final lines = tester
+        .renderObject<RenderParagraph>(find.text(headline))
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: headline.length),
+        )
+        .map((box) => box.top.round())
+        .toSet();
+    expect(lines, hasLength(2));
+    expect(tester.getRect(find.text(headline)).right, lessThanOrEqualTo(296));
+  });
+
+  testWidgets(
     'sign-in labels stay on one line inside their buttons at 320px with 1.3x text',
     (tester) async {
       tester.view.physicalSize = const Size(320, 740);

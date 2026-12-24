@@ -426,6 +426,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('주차 기록하기'));
     await save(tester, '27-form-320-2x');
+    await tester.enterText(find.byType(TextField), 'B3 A1');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('주차 기록 저장'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('주차 기록 저장'));
+    await save(tester, '31-home-saved-320-2x');
   });
 
   scene('parking form', (tester) async {
@@ -467,10 +473,62 @@ void main() {
     await save(tester, '17-invite-sheet', settle: false);
   });
 
+  scene('demo guides', (tester) async {
+    await shell(tester, history(), demo: true);
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('층·구역으로 입력'));
+    await save(tester, '32-form-structured-recent');
+    await tester.enterText(find.widgetWithText(TextField, '주차 번호 (선택)'), '9');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('기록 창 닫기'));
+    await save(tester, '33-discard');
+    await tester.tap(find.text('나가기'));
+    await tester.pumpAndSettle();
+    await tester.tap(tab('우리 가족'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('가족 초대 안내'));
+    await save(tester, '34-demo-invite');
+  });
+
+  scene('home demo and widget guide 2x', (tester) async {
+    await shell(
+      tester,
+      history(),
+      size: const Size(320, 568),
+      scale: 2,
+      demo: true,
+    );
+    await save(tester, '35-home-demo-320x568-2x');
+    await tester.ensureVisible(find.text('추가 방법 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('추가 방법 보기'));
+    await save(tester, '36-widget-guide-320x568-2x');
+  });
+
+  scene('auth 2x', (tester) async {
+    device(tester, const Size(320, 568), 2);
+    await tester.pumpWidget(
+      app(
+        AuthScreen(
+          client: _SignedOutClient(),
+          onDemo: () async {},
+          hasDemoRecords: true,
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await save(tester, '37-auth-320x568-2x');
+  });
+
   scene('family member', (tester) async {
     await shell(tester, history(), owner: false);
     await tester.tap(tab('우리 가족'));
     await save(tester, '18-family-member');
+    await tester.tap(find.text('이 차량에서 나가기'));
+    await save(tester, '28-leave-confirm');
   });
 
   scene('settings', (tester) async {
@@ -492,6 +550,24 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('차량 찾기 표시'));
     await save(tester, '22-finding');
+  });
+
+  scene('settings small large text', (tester) async {
+    await shell(tester, history(), size: small, scale: 1.3);
+    await tester.tap(tab('설정'));
+    await save(tester, '29-settings-320-large');
+  });
+
+  scene('parking form structured small', (tester) async {
+    await shell(tester, history(), size: small);
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('구역'));
+    await save(tester, '30-form-structured-320');
   });
 
   scene('settings apartment', (tester) async {

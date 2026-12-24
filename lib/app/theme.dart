@@ -23,8 +23,62 @@ abstract final class Palette {
         0xFFC3CEE2,
       ),
       rose = Color(0xFFFFEDE7),
-      roseInk = Color(0xFF95452D);
+      // Error text, and the fill of a confirmation that deletes or leaves.
+      roseInk = Color(
+        0xFF95452D,
+      ),
+      // A button that cannot be pressed. Cool grey, so it is not mistaken for
+      // the cream of an enabled secondary button.
+      disabled = Color(
+        0xFFD5D9E1,
+      ),
+      disabledInk = Color(0xFF6E7888),
+      // Outline of an off switch: 3:1 on a white card.
+      switchOutline = Color(
+        0xFF8A92A3,
+      );
 }
+
+/// Type roles. Nothing on screen is smaller than 13 except the tab labels.
+/// The location sign letters itself in its own steps (see the home screen).
+abstract final class AppText {
+  static const pageTitle = TextStyle(
+        fontSize: 26,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.9,
+        height: 1.3,
+        color: Palette.ink,
+      ),
+      title = TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.5,
+        height: 1.4,
+        color: Palette.ink,
+      ),
+      action = TextStyle(
+        fontFamily: _font,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0,
+      ),
+      label = TextStyle(
+        fontFamily: _font,
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0,
+      ),
+      body = TextStyle(fontSize: 14, height: 1.6, letterSpacing: 0),
+      caption = TextStyle(
+        fontSize: 13,
+        height: 1.5,
+        letterSpacing: 0,
+        color: Palette.muted,
+      );
+}
+
+/// Side padding of the scrolling screens on a phone, and of every sheet.
+const screenGutter = 20.0, sheetGutter = 16.0;
 
 /// Width from which the shell shows the sidebar and dialogs open centered.
 const wideLayoutBreakpoint = 760.0;
@@ -32,6 +86,10 @@ const wideLayoutBreakpoint = 760.0;
 /// Headlines and tab labels keep scaling for accessibility but stop here so
 /// Korean words do not break syllable by syllable on narrow phones.
 const headlineMaxTextScale = 1.3;
+
+/// The time and author on the location sign stop here, so the record button
+/// below stays within reach at the largest text sizes.
+const metaMaxTextScale = 1.6;
 
 const _pill = StadiumBorder();
 const _button = RoundedRectangleBorder(
@@ -133,29 +191,13 @@ ThemeData buildTheme() {
         height: 1.25,
         color: Palette.ink,
       ),
-      headlineMedium: TextStyle(
-        fontSize: 26,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.9,
-        height: 1.3,
-        color: Palette.ink,
-      ),
-      titleLarge: TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.5,
-        color: Palette.ink,
-      ),
-      titleMedium: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.3,
-        color: Palette.ink,
-      ),
+      headlineMedium: AppText.pageTitle,
+      titleLarge: AppText.title,
+      titleMedium: AppText.label,
       bodyLarge: TextStyle(fontSize: 16, height: 1.6, letterSpacing: -.3),
-      bodyMedium: TextStyle(fontSize: 14, height: 1.6, letterSpacing: -.2),
-      bodySmall: TextStyle(fontSize: 12, height: 1.5, color: Palette.muted),
-      labelLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      bodyMedium: AppText.body,
+      bodySmall: AppText.caption,
+      labelLarge: AppText.label,
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Palette.canvas,
@@ -168,44 +210,33 @@ ThemeData buildTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: Palette.accent,
         foregroundColor: Colors.white,
-        disabledBackgroundColor: Palette.soft,
-        disabledForegroundColor: Palette.muted,
+        disabledBackgroundColor: Palette.disabled,
+        disabledForegroundColor: Palette.disabledInk,
         minimumSize: const Size(48, 56),
         padding: const EdgeInsets.symmetric(horizontal: 24),
         shape: _button,
-        textStyle: const TextStyle(
-          fontFamily: _font,
-          fontWeight: FontWeight.w700,
-          fontSize: 16,
-        ),
+        textStyle: AppText.action,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         backgroundColor: Palette.soft,
         foregroundColor: Palette.ink,
-        disabledForegroundColor: Palette.muted,
+        disabledBackgroundColor: Palette.disabled,
+        disabledForegroundColor: Palette.disabledInk,
         minimumSize: const Size(48, 52),
         padding: const EdgeInsets.symmetric(horizontal: 20),
         side: BorderSide.none,
         shape: _button,
-        textStyle: const TextStyle(
-          fontFamily: _font,
-          fontWeight: FontWeight.w700,
-          fontSize: 15,
-        ),
+        textStyle: AppText.label,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: Palette.ink,
-        minimumSize: const Size(48, 44),
+        minimumSize: const Size(48, 48),
         shape: _button,
-        textStyle: const TextStyle(
-          fontFamily: _font,
-          fontWeight: FontWeight.w700,
-          fontSize: 14,
-        ),
+        textStyle: AppText.label,
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -214,6 +245,8 @@ ThemeData buildTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Palette.canvas,
+      // Filled and empty fields of one sheet show their labels alike.
+      floatingLabelBehavior: FloatingLabelBehavior.always,
       contentPadding: const EdgeInsets.fromLTRB(18, 9, 18, 11),
       hintStyle: const TextStyle(color: Palette.muted),
       labelStyle: const TextStyle(color: Palette.muted),
@@ -233,18 +266,8 @@ ThemeData buildTheme() {
             states.contains(WidgetState.selected) ? Palette.ink : Palette.soft,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      labelStyle: const TextStyle(
-        fontFamily: _font,
-        color: Palette.ink,
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-      ),
-      secondaryLabelStyle: const TextStyle(
-        fontFamily: _font,
-        color: Colors.white,
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-      ),
+      labelStyle: AppText.label.copyWith(color: Palette.ink),
+      secondaryLabelStyle: AppText.label.copyWith(color: Colors.white),
       showCheckmark: false,
     ),
     navigationBarTheme: NavigationBarThemeData(
@@ -280,18 +303,24 @@ ThemeData buildTheme() {
       thumbColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? Colors.white
+            : states.contains(WidgetState.disabled)
+            ? Palette.switchOutline
             : Palette.muted,
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
-            ? Palette.accent
+            ? states.contains(WidgetState.disabled)
+                  ? Palette.switchOutline
+                  : Palette.accent
             : Palette.soft,
       ),
       // An off switch stays visible on a white card.
       trackOutlineColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? Colors.transparent
-            : const Color(0xFFCDC8BA),
+            : states.contains(WidgetState.disabled)
+            ? Palette.disabled
+            : Palette.switchOutline,
       ),
     ),
     listTileTheme: const ListTileThemeData(
@@ -307,17 +336,9 @@ ThemeData buildTheme() {
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      titleTextStyle: const TextStyle(
+      titleTextStyle: AppText.title.copyWith(fontFamily: _font),
+      contentTextStyle: AppText.body.copyWith(
         fontFamily: _font,
-        fontSize: 21,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.6,
-        color: Palette.ink,
-      ),
-      contentTextStyle: const TextStyle(
-        fontFamily: _font,
-        fontSize: 14,
-        height: 1.65,
         color: Palette.ink,
       ),
       actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),

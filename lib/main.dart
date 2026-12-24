@@ -111,6 +111,8 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
   String? _widgetLinkUserId;
   String? _cleanupNotice;
   String? _authNotice;
+  // Kept apart from the cleanup notice, which every cleanup writes anew.
+  String? _logoutWarning;
   String? _inviteNotice;
   // The user whose native widget, finding display and push registration are
   // known to be on this device. Only written after a confirmed cleanup.
@@ -170,10 +172,17 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
             state.session != null) {
           _passwordRecovery = true;
           unawaited(_clearController());
-        } else if (state.session == null &&
-            (_controller?.isDemo == false || _passwordRecovery)) {
-          _passwordRecovery = false;
-          unawaited(_clearController());
+        } else if (state.session == null) {
+          if (state.signOutReason == SignOutReason.sessionExpired) {
+            setState(() {
+              _authNotice =
+                  '로그인이 만료됐어요. 다시 로그인해 주세요. 저장 중이던 위치가 있다면 다시 기록해 주세요.';
+            });
+          }
+          if (_controller?.isDemo == false || _passwordRecovery) {
+            _passwordRecovery = false;
+            unawaited(_clearController());
+          }
         } else if (!_passwordRecovery &&
             state.session != null &&
             (_controller == null ||
@@ -310,6 +319,7 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
     }
     _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     final generation = ++_authGeneration;
+    _authNotice = _logoutWarning = null;
     _notifications?.dispose();
     _notifications = null;
     _controller?.dispose();
@@ -343,6 +353,7 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
       final repo = DemoParkingRepository(widget.preferences);
       await repo.initialize();
       if (!mounted) return;
+      _authNotice = _logoutWarning = null;
       _controller?.dispose();
       _controller = AppController(repo, preferences: widget.preferences);
       setState(() {});
@@ -370,7 +381,18 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
             (controller.isDemo ? null : controller.repository.userId)) {
       return;
     }
-    await controller.repository.signOut();
+    try {
+      await controller.repository.signOut();
+    } finally {
+      // The sign-out event closes this controller before the call returns, and
+      // without a connection the call fails after the session is gone.
+      if (notificationWarning != null &&
+          mounted &&
+          (_controller == null || identical(controller, _controller)) &&
+          widget.client?.auth.currentUser == null) {
+        setState(() => _logoutWarning = notificationWarning);
+      }
+    }
     if (!mounted ||
         !identical(controller, _controller) ||
         generation != _authGeneration ||
@@ -378,23 +400,20 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
       return;
     }
     await _clearController();
-    if (notificationWarning != null && mounted) {
-      setState(() {
-        _cleanupNotice = {
-          if (_cleanupNotice != null) _cleanupNotice!,
-          notificationWarning!,
-        }.join('\n');
-      });
-    }
   }
 
   Future<void> _accountDeleted(AppController controller) async {
+    // The sign-out that follows a deletion may have closed this controller
+    // already; the confirmation is still owed as long as nobody is signed in.
     if (!mounted ||
-        !identical(controller, _controller) ||
+        (_controller != null && !identical(controller, _controller)) ||
         widget.client?.auth.currentUser != null) {
       return;
     }
-    await _clearController();
+    if (!controller.isDemo) {
+      setState(() => _authNotice = '계정과 데이터를 삭제했어요.');
+    }
+    if (_controller != null) await _clearController();
   }
 
   Future<void> _finishPasswordRecovery({required bool completed}) async {
@@ -427,6 +446,14 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  String? get _startupError {
+    final lines = [
+      ?(_inviteNotice ?? _cleanupNotice ?? widget.startupError),
+      ?_logoutWarning,
+    ];
+    return lines.isEmpty ? null : lines.join('\n');
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     navigatorKey: _navigatorKey,
@@ -456,11 +483,15 @@ class _CarcarAppState extends State<CarcarApp> with WidgetsBindingObserver {
                 client: widget.client,
                 createAppleAuth: widget.createAppleAuth,
                 onDemo: _demo,
-                startupError:
-                    _inviteNotice ?? _cleanupNotice ?? widget.startupError,
-                startupNotice: _pendingInvite.code != null
-                    ? '가족 초대를 받았어요. 로그인하면 바로 참여할 수 있어요.'
-                    : _authNotice,
+                hasDemoRecords: widget.preferences.containsKey(
+                  DemoParkingRepository.storageKey,
+                ),
+                startupError: _startupError,
+                startupNotice:
+                    _authNotice ??
+                    (_pendingInvite.code != null
+                        ? '가족 초대를 받았어요. 로그인하면 바로 참여할 수 있어요.'
+                        : null),
               )
       : AppShell(
           key: ValueKey(_controller),

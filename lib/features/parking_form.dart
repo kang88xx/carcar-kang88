@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,17 +9,18 @@ import '../core/native_bridge.dart';
 import '../core/repository.dart';
 import '../shared/components.dart';
 
-Future<void> openParkingForm(
+/// Whether a record was saved.
+Future<bool> openParkingForm(
   BuildContext context,
   AppController controller, {
   bool camera = false,
-}) async {
-  await showSheetDialog<void>(
-    context,
-    builder: (_) =>
-        ParkingForm(controller: controller, startWithCamera: camera),
-  );
-}
+}) async =>
+    await showSheetDialog<bool>(
+      context,
+      builder: (_) =>
+          ParkingForm(controller: controller, startWithCamera: camera),
+    ) ??
+    false;
 
 class ParkingForm extends StatefulWidget {
   const ParkingForm({
@@ -43,6 +45,8 @@ class _ParkingFormState extends State<ParkingForm> {
   bool _busy = false, _scanning = false, _dirty = false;
   // The field holds a place picked from history, not something written here.
   bool _picked = false;
+  // The same for the floor, zone and number.
+  bool _pickedParts = false;
   // The lines the photos put in the field, and the last photo itself.
   List<String> _fromPhoto = [];
   Uint8List? _photo;
@@ -205,6 +209,13 @@ class _ParkingFormState extends State<ParkingForm> {
         _directInput = true;
         _recognizedText = text.trim();
         if (suggestion.found) {
+          // A place picked from history gives way to the sign as a whole.
+          if (_pickedParts) {
+            for (final part in [_floor, _zone, _spot]) {
+              part.clear();
+            }
+            _pickedParts = false;
+          }
           // Floor and zone can be on separate signs.
           if (suggestion.floor != null) _floor.text = suggestion.floor!;
           if (suggestion.zone != null) _zone.text = suggestion.zone!;
@@ -239,6 +250,8 @@ class _ParkingFormState extends State<ParkingForm> {
           title: '기록을 그만둘까요?',
           message: '입력한 내용은 저장되지 않아요.',
           action: '나가기',
+          cancel: '계속 입력',
+          prefersCancel: true,
         )) {
       return;
     }
@@ -273,13 +286,20 @@ class _ParkingFormState extends State<ParkingForm> {
       if (!mounted) return;
       // Only a confirmed save is felt, never an attempt.
       HapticFeedback.successNotification();
-      Navigator.pop(context);
+      Navigator.pop(context, true);
       showMessage(
         context,
         widget.controller.isDemo
             ? '체험 기록을 이 기기에 저장했어요.'
             : '${record.position}에 주차 기록을 저장했어요.',
       );
+    } on TimeoutException {
+      // The request may still have arrived; a prompt retry reuses its key.
+      if (mounted) {
+        setState(
+          () => _error = '저장됐는지 확인하지 못했어요. 입력한 내용은 그대로 있어요. 다시 저장해 주세요.',
+        );
+      }
     } on Object catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -303,7 +323,6 @@ class _ParkingFormState extends State<ParkingForm> {
         closeTooltip: '기록 창 닫기',
         onClose: locked ? null : _close,
         footer: _confirmation(),
-        horizontalPadding: 16,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -328,14 +347,13 @@ class _ParkingFormState extends State<ParkingForm> {
                       ? ''
                       : null,
                   labelText: '주차 위치',
-                  hintText: '예: 103동 P-27 또는 정문 옆',
+                  hintText: '예: 103동 P-27',
                   hintStyle: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w400,
                     letterSpacing: -.3,
                     color: Palette.muted,
                   ),
-                  floatingLabelBehavior: FloatingLabelBehavior.always,
                   suffixIcon: _location.text.isEmpty || locked
                       ? null
                       : IconButton(
@@ -358,21 +376,37 @@ class _ParkingFormState extends State<ParkingForm> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Palette.highlight,
                       foregroundColor: Palette.accentDeep,
-                      disabledBackgroundColor: Palette.soft,
+                      // Progress stays readable while the photo is read.
+                      disabledBackgroundColor: _scanning
+                          ? Palette.highlight
+                          : null,
+                      disabledForegroundColor: _scanning
+                          ? Palette.accentDeep
+                          : null,
                     ),
                     onPressed: locked ? null : _capture,
-                    icon: _scanning
-                        ? const SizedBox(
+                    // A button with an icon closes its gap as text grows.
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_scanning)
+                          const SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.photo_camera_outlined, size: 20),
-                    label: Text(_scanning ? '글자를 읽고 있어요' : '표지판 촬영'),
+                        else
+                          const Icon(Icons.photo_camera_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(_scanning ? '글자를 읽고 있어요' : '표지판 촬영'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (NativeBridge.supportsOcr) ...[
@@ -382,6 +416,7 @@ class _ParkingFormState extends State<ParkingForm> {
                     onPressed: locked ? null : () => _capture(gallery: true),
                     style: IconButton.styleFrom(
                       backgroundColor: Palette.soft,
+                      disabledBackgroundColor: Palette.disabled,
                       fixedSize: const Size(52, 52),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
@@ -400,44 +435,37 @@ class _ParkingFormState extends State<ParkingForm> {
             if (!_structured &&
                 (_lines.length > 1 ||
                     _lines.length == 1 && !held.containsKey(_lines.single)))
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final line in _lines)
-                    ChoiceChip(
-                      label: Text(line, overflow: TextOverflow.ellipsis),
-                      selected: held.containsKey(line),
-                      onSelected: locked ? null : (_) => _toggleLine(line),
-                    ),
-                ],
+              _PlaceChoices(
+                _lines,
+                selected: held.containsKey,
+                onTap: locked ? null : _toggleLine,
               )
-            else if (!_structured && recent.isNotEmpty && _offersRecent) ...[
-              const Text(
-                '최근에 주차한 곳',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Palette.muted,
+            else if (recent.isNotEmpty && _offersRecent) ...[
+              // The floors and zones below need the height of a visible label.
+              if (!_structured) ...[
+                Text('최근에 주차한 곳', style: _groupLabel),
+                const SizedBox(height: 8),
+              ],
+              Semantics(
+                container: _structured,
+                explicitChildNodes: _structured,
+                label: _structured ? '최근에 주차한 곳' : null,
+                child: _PlaceChoices(
+                  recent.keys.toList(),
+                  selected: (place) => _structured
+                      ? _holds(recent[place]!)
+                      : _location.text.trim() == place,
+                  onTap: locked
+                      ? null
+                      : (place) => _structured
+                            ? _pickParts(recent[place]!)
+                            : _pickRecent(place),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final place in recent)
-                    ChoiceChip(
-                      label: Text(place, overflow: TextOverflow.ellipsis),
-                      selected: _location.text.trim() == place,
-                      onSelected: locked ? null : (_) => _pickRecent(place),
-                    ),
-                ],
               ),
               const SizedBox(height: 4),
             ] else if (_structured && _recognizedText?.isNotEmpty == true)
               ExpansionTile(
-                title: const Text('사진에서 읽은 글자'),
+                title: Text('사진에서 읽은 글자', style: _groupLabel),
                 tilePadding: EdgeInsets.zero,
                 expandedAlignment: Alignment.centerLeft,
                 children: [SelectableText(_recognizedText!)],
@@ -447,6 +475,7 @@ class _ParkingFormState extends State<ParkingForm> {
               alignment: WrapAlignment.spaceBetween,
               children: [
                 TextButton.icon(
+                  style: _linkStyle,
                   icon: Icon(
                     _structured ? Icons.edit_outlined : Icons.grid_view_rounded,
                     size: 18,
@@ -465,21 +494,22 @@ class _ParkingFormState extends State<ParkingForm> {
                 ),
                 if (_structured)
                   TextButton(
+                    style: _linkStyle,
                     onPressed: locked
                         ? null
                         : () {
                             FocusManager.instance.primaryFocus?.unfocus();
                             setState(() => _directInput = !_directInput);
                           },
-                    child: Text(_directInput ? '목록에서 선택' : '직접 입력'),
+                    child: Text(_directInput ? '목록에서 선택' : '층·구역 직접 쓰기'),
                   ),
               ],
             ),
             if (_structured) ...[
               if (_directInput) ...[
-                _labelField('층수', _floor, locked),
+                _labelField('층수', '예: B2', _floor, locked),
                 const SizedBox(height: 12),
-                _labelField('구역', _zone, locked),
+                _labelField('구역', '예: C', _zone, locked),
               ] else ...[
                 _floorChoices(_options(vehicle?.floors ?? [], _floor.text)),
                 const SizedBox(height: 16),
@@ -568,17 +598,49 @@ class _ParkingFormState extends State<ParkingForm> {
 
   /// Places this family already wrote, newest first: most days the car goes
   /// back to one of them.
-  List<String> _recent() {
+  ///
+  /// A written line cannot be split into floor and zone for sure, so by floor
+  /// only places saved that way are offered.
+  Map<String, ParkingRecord> _recent() {
     final seen = <String>{};
-    return [
-      for (final record in widget.controller.records)
-        if (record.locationLabel.isNotEmpty && seen.add(record.locationLabel))
-          record.locationLabel,
-    ].take(4).toList();
+    return Map.fromEntries(
+      [
+        for (final record in widget.controller.records)
+          if (!_structured || record.locationLabel.isEmpty)
+            MapEntry(record.position.replaceAll(' · ', ' '), record),
+      ].where((place) => seen.add(_samePlace(place.key))).take(4),
+    );
   }
 
+  /// B2 C24 and B2 C구역 24번 are one place written two ways.
+  static String _samePlace(String text) => text
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'구역( (?=\d)|(?=\d|$))'), '')
+      .replaceAll(RegExp(r'(?<=\d)번(?= |$)'), '');
+
   /// Only while nothing was written: a tap must never replace typed words.
-  bool get _offersRecent => _picked || _location.text.trim().isEmpty;
+  /// Floor and zone buttons keep the places, so nothing moves under a finger.
+  /// What a photo said comes before them, for typing it over by hand.
+  bool get _offersRecent => _structured
+      ? !_dirty && _recognizedText?.isNotEmpty != true
+      : _picked || _location.text.trim().isEmpty;
+
+  bool _holds(ParkingRecord place) =>
+      _floor.text == place.floor &&
+      _zone.text == place.zone &&
+      _spot.text == place.spot;
+
+  void _pickParts(ParkingRecord place) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _pickedParts = !_holds(place);
+      _floor.text = _pickedParts ? place.floor : '';
+      _zone.text = _pickedParts ? place.zone : '';
+      _spot.text = _pickedParts ? place.spot : '';
+      _error = null;
+    });
+  }
 
   void _pickRecent(String place) {
     HapticFeedback.selectionClick();
@@ -615,7 +677,7 @@ class _ParkingFormState extends State<ParkingForm> {
             _zone,
             _spot,
           ].any((c) => c.text.trim().isNotEmpty);
-      _picked = false;
+      _picked = _pickedParts = false;
       _error = null;
       // What was edited away is no longer the photo's to replace.
       _fromPhoto = _fromPhoto.where(_hasLine).toList();
@@ -630,6 +692,7 @@ class _ParkingFormState extends State<ParkingForm> {
 
   Widget _labelField(
     String label,
+    String hint,
     TextEditingController controller,
     bool locked,
   ) {
@@ -637,7 +700,11 @@ class _ParkingFormState extends State<ParkingForm> {
       controller: controller,
       enabled: !locked,
       maxLength: 20,
-      decoration: InputDecoration(labelText: label, counterText: ''),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        counterText: '',
+      ),
       onChanged: _edited,
     );
   }
@@ -646,6 +713,7 @@ class _ParkingFormState extends State<ParkingForm> {
     if (value != _floor.text) HapticFeedback.selectionClick();
     setState(() {
       _floor.text = value;
+      _pickedParts = false;
       _error = null;
     });
   }
@@ -654,6 +722,7 @@ class _ParkingFormState extends State<ParkingForm> {
     if (value != _zone.text) HapticFeedback.selectionClick();
     setState(() {
       _zone.text = value;
+      _pickedParts = false;
       _error = null;
     });
   }
@@ -679,15 +748,8 @@ class _ParkingFormState extends State<ParkingForm> {
       children: [
         for (var index = 0; index < groups.length; index++) ...[
           if (index > 0) const SizedBox(height: 16),
-          Text(
-            groups[index].$1,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              height: 1.3,
-            ),
-          ),
-          const SizedBox(height: 6),
+          Text(groups[index].$1, style: _groupLabel),
+          const SizedBox(height: 4),
           _choiceRows(
             groups[index].$2,
             groups[index].$3,
@@ -717,15 +779,8 @@ class _ParkingFormState extends State<ParkingForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          '구역',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-          ),
-        ),
-        const SizedBox(height: 6),
+        Text('구역', style: _groupLabel),
+        const SizedBox(height: 4),
         for (var index = 0; index < groups.length; index++) ...[
           if (index > 0) const SizedBox(height: 8),
           _choiceRows(
@@ -747,10 +802,12 @@ class _ParkingFormState extends State<ParkingForm> {
   ) {
     // Default short labels use fixed rows. Preserve custom apartment labels
     // with a full-width choice instead of wrapping their text across lines.
-    final count = options.any((value) => value.runes.length > 3) ? 1 : columns;
+    final wanted = options.any((value) => value.runes.length > 3) ? 1 : columns;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 4.0;
+        // Six across drop under the 48px target on the narrowest phones.
+        final count = wanted == 6 && constraints.maxWidth < 308 ? 3 : wanted;
         final width = (constraints.maxWidth - gap * (count - 1)) / count;
         return Column(
           children: [
@@ -770,21 +827,25 @@ class _ParkingFormState extends State<ParkingForm> {
                       child: MediaQuery.withClampedTextScaling(
                         maxScaleFactor: headlineMaxTextScale,
                         child: ChoiceChip(
+                          // The label is as tall as the target, so the fill
+                          // is too.
                           label: SizedBox(
-                            width: double.infinity,
-                            child: Text(
-                              options[index],
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 15, height: 1.2),
+                            height: 48,
+                            child: Center(
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: Text(
+                                  options[index],
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(height: 1.2),
+                                ),
+                              ),
                             ),
                           ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 8,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
                           labelPadding: EdgeInsets.zero,
                           materialTapTargetSize:
                               MaterialTapTargetSize.shrinkWrap,
@@ -802,6 +863,91 @@ class _ParkingFormState extends State<ParkingForm> {
           ],
         );
       },
+    );
+  }
+}
+
+final _groupLabel = AppText.caption.copyWith(fontWeight: FontWeight.w700);
+
+/// The links between the two ways to write a place start at the sheet gutter.
+final _linkStyle = TextButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: 4),
+);
+
+/// Written places to choose from. One that fits on a line is a chip; a chip
+/// does not grow with its text, so a longer one takes a row of its own and is
+/// shown whole.
+class _PlaceChoices extends StatelessWidget {
+  const _PlaceChoices(
+    this.places, {
+    required this.selected,
+    required this.onTap,
+  });
+  final List<String> places;
+  final bool Function(String place) selected;
+  final ValueChanged<String>? onTap;
+
+  // What a chip adds around its label on both sides.
+  static const _chipInsets = 48.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final style = Theme.of(context).chipTheme.labelStyle!;
+      bool fits(String place) {
+        final painter = TextPainter(
+          text: TextSpan(text: place, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width + _chipInsets <= constraints.maxWidth;
+      }
+
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final place in places)
+            if (fits(place))
+              ChoiceChip(
+                label: Text(place),
+                selected: selected(place),
+                onSelected: onTap == null ? null : (_) => onTap!(place),
+              )
+            else
+              _row(place, style),
+        ],
+      );
+    },
+  );
+
+  Widget _row(String place, TextStyle style) {
+    final chosen = selected(place);
+    return Semantics(
+      container: true,
+      button: true,
+      selected: chosen,
+      enabled: onTap != null,
+      child: Material(
+        color: chosen ? Palette.ink : Palette.soft,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap == null ? null : () => onTap!(place),
+          child: Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: KeepAllText(
+              place,
+              style: style.copyWith(color: chosen ? Colors.white : Palette.ink),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -874,13 +1020,9 @@ class _PhotoNotice extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(
+          child: KeepAllText(
             text,
-            style: const TextStyle(
-              fontSize: 13.5,
-              height: 1.55,
-              color: Palette.ink,
-            ),
+            style: AppText.caption.copyWith(color: Palette.ink),
           ),
         ),
       ],

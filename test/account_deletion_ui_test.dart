@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:carcar/app/theme.dart';
 import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/native_bridge.dart';
 import 'package:carcar/core/repository.dart';
@@ -82,7 +83,20 @@ Future<void> openDelete(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The fill of the confirming button in an open dialog.
+Color? confirmFill(WidgetTester tester, String action) => tester
+    .widget<Material>(
+      find
+          .descendant(
+            of: find.widgetWithText(FilledButton, action),
+            matching: find.byType(Material),
+          )
+          .first,
+    )
+    .color;
+
 Future<void> confirmDelete(WidgetTester tester) async {
+  expect(confirmFill(tester, '계정 삭제'), Palette.roseInk);
   await tester.tap(find.widgetWithText(FilledButton, '계정 삭제'));
   await tester.pumpAndSettle();
 }
@@ -212,6 +226,7 @@ void main() {
         await confirmDelete(tester);
         expect(repository.deletions, 0);
         expect(find.text('Apple 연결을 직접 해제할까요?'), findsOneWidget);
+        expect(confirmFill(tester, '연결은 직접 해제하고 계정 삭제'), Palette.roseInk);
         expect(
           find.textContaining('iPhone 설정 → Apple 계정 → Apple로 로그인'),
           findsOneWidget,

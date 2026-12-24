@@ -668,6 +668,8 @@ void main() {
       await tester.tap(find.text('알림 쉬는 시간'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('취소'));
+      await tester.pumpAndSettle();
       expect(find.text('시간 저장').hitTestable(), findsOneWidget);
       await tester.tap(find.text('취소'));
       await tester.pumpAndSettle();

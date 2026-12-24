@@ -186,7 +186,7 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(PendingInvite(preferences).code, isNull);
       expect(find.text(invitedTitle), findsNothing);
-      expect(find.text('우리 가족의 차 한 대'), findsOneWidget);
+      expect(find.text('차량을 연결해 주세요'), findsOneWidget);
       expect(find.text(joinLabel), findsNothing);
       expect(isFilled(tester, '새 차량 등록'), isTrue);
       expect(find.text(pasteLabel), findsOneWidget);
@@ -221,7 +221,7 @@ void main() {
     tester,
   ) async {
     final (repository, _, _) = await open(tester, invited: false);
-    expect(find.text('우리 가족의 차 한 대'), findsOneWidget);
+    expect(find.text('차량을 연결해 주세요'), findsOneWidget);
     expect(find.text(joinLabel), findsNothing);
     expect(isFilled(tester, '새 차량 등록'), isTrue);
     // The card never asks for a 'code': the family shares a link.

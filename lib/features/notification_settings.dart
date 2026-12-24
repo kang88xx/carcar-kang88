@@ -48,9 +48,9 @@ class NotificationSettings extends StatelessWidget {
                 children: [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(18, 10, 18, 4),
-                    child: Text(
+                    child: KeepAllText(
                       '이 기기의 현재 계정에만 적용돼요.',
-                      style: TextStyle(fontSize: 12.5, color: Palette.muted),
+                      style: AppText.caption,
                     ),
                   ),
                   // Loading and saving both lock the switches below.
@@ -272,6 +272,7 @@ class _QuietHoursDialogState extends State<_QuietHoursDialog> {
               autocorrect: false,
               decoration: const InputDecoration(
                 labelText: '시간대',
+                hintText: 'Asia/Seoul',
                 helperText: '한국: Asia/Seoul · UTC: UTC',
               ),
               validator: (value) => value == null || value.trim().isEmpty

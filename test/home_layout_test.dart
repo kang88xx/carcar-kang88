@@ -7,6 +7,7 @@ import 'package:carcar/core/models.dart';
 import 'package:carcar/core/repository.dart';
 import 'package:carcar/core/widget_links.dart';
 import 'package:carcar/features/shell.dart';
+import 'package:carcar/shared/components.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -266,10 +267,11 @@ void main() {
     await tester.tap(find.text('주차 기록하기'));
     await tester.pumpAndSettle();
     expect(find.text('최근에 주차한 곳'), findsOneWidget);
-    // Each place once, newest first; floor-and-zone records are not offered.
+    // Each place once, newest first, however it was written.
     expect(find.widgetWithText(ChoiceChip, 'B2 C24'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '103동 P-27'), findsOneWidget);
-    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    expect(find.widgetWithText(ChoiceChip, 'B2 C구역'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
     expect(
       tester.getTopLeft(find.widgetWithText(ChoiceChip, 'B2 C24')).dx,
       lessThan(
@@ -571,8 +573,8 @@ void main() {
       records: [parked(authorId: 'demo-family')],
       members: const [FamilyMember(id: 'demo-family', name: '나', owner: false)],
     );
-    expect(find.text('${formatDate(recordedAt)} · 나님 기록'), findsOneWidget);
-    expect(find.textContaining(' · 내 기록'), findsNothing);
+    expect(find.text('나님 기록'), findsOneWidget);
+    expect(find.text('내 기록'), findsNothing);
   });
 
   final header = find.byKey(const ValueKey('app-shell-header'));
@@ -716,7 +718,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('추가 방법 보기').hitTestable(), findsOneWidget);
     expect(find.text('위젯 설정'), findsNothing);
-    expect(find.text('가족과 함께 사용하는 모습을 둘러보세요'), findsOneWidget);
+    expect(find.text('가족 공유를 둘러보세요'), findsOneWidget);
     await tester.tap(find.text('주차 이력'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
@@ -842,11 +844,15 @@ void main() {
       await tester.tap(find.byTooltip('최신 위치 새로고침'));
       await tester.pumpAndSettle();
       const message = '연결이 불안정해요. 다시 시도해 주세요.';
-      // Korean breaks inside a word, so a longer sentence leaves '요.' alone.
       final lines = tester
-          .renderObject<RenderParagraph>(find.text(message))
+          .renderObject<RenderParagraph>(
+            find.text(keepWords(message), findRichText: true).last,
+          )
           .getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: message.length),
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: keepWords(message).length,
+            ),
           )
           .map((box) => box.top)
           .toSet();
@@ -858,7 +864,7 @@ void main() {
   }
 
   for (final (invited, text) in const [
-    (false, '가족 차에는 받은 초대로 참여해요.'),
+    (false, '새로 등록하거나 받은 초대로 참여해요.'),
     (true, '가족 차의 주차 위치를 함께 봐요.'),
   ]) {
     for (final (size, scale) in const [
@@ -895,9 +901,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         final lines = tester
-            .renderObject<RenderParagraph>(find.text(text))
+            .renderObject<RenderParagraph>(
+              find.text(keepWords(text), findRichText: true).last,
+            )
             .getBoxesForSelection(
-              TextSelection(baseOffset: 0, extentOffset: text.length),
+              TextSelection(
+                baseOffset: 0,
+                extentOffset: keepWords(text).length,
+              ),
             )
             .map((box) => box.top)
             .toSet();
@@ -915,7 +926,7 @@ void main() {
     expect(find.text('추가 방법 보기'), findsNothing);
     expect(find.byTooltip('위젯 안내 닫기'), findsNothing);
     expect(find.text('주차 기록하기').hitTestable(), findsOneWidget);
-    expect(find.text('가족과 함께 사용하는 모습을 둘러보세요'), findsOneWidget);
+    expect(find.text('가족 공유를 둘러보세요'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -936,16 +947,24 @@ void main() {
       ),
       findsNothing,
     );
-    final time = find.textContaining(' · 내 기록');
+    expect(find.text('내 기록'), findsOneWidget);
     expect(
-      tester.widget<Text>(time).data,
-      matches(RegExp(r'^(오늘|어제) \d\d:\d\d · 내 기록$')),
+      find.byWidgetPredicate(
+        (w) =>
+            w is KeepAllText &&
+            RegExp(r'^(오늘|어제) \d\d:\d\d$').hasMatch(w.data!),
+      ),
+      findsOneWidget,
     );
     await tester.tap(find.text('주차 이력'));
     await tester.pumpAndSettle();
     expect(find.text('C구역'), findsOneWidget);
     expect(
-      find.textContaining(RegExp(r'^나 · (오늘|어제) \d\d:\d\d$')),
+      find.byWidgetPredicate(
+        (w) =>
+            w is KeepAllText &&
+            RegExp(r'^나 · (오늘|어제) \d\d:\d\d$').hasMatch(w.data!),
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -980,6 +999,347 @@ void main() {
     } finally {
       semantics.dispose();
     }
+  });
+
+  testWidgets('the side menu holds its text at 1024x768 with 2x text', (
+    tester,
+  ) async {
+    await showHome(tester, size: const Size(1024, 768), textScale: 2);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.widgetWithText(ListTile, '설정').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one tap clears the history search', (tester) async {
+    await showHome(tester, bottomInset: 34);
+    await tester.tap(find.text('주차 이력'));
+    await tester.pumpAndSettle();
+    final clear = find.byTooltip('검색어 지우기');
+    expect(find.text('주차 위치 검색'), findsOneWidget);
+    expect(clear, findsNothing);
+    await tester.enterText(find.byType(TextField), '없는 곳');
+    await tester.pumpAndSettle();
+    expect(find.text('검색한 기록이 없어요'), findsOneWidget);
+    expect(tester.getSize(clear).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(clear).height, greaterThanOrEqualTo(48));
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    expect(clear, findsNothing);
+    expect(find.text('C구역 · 24번'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('history search ignores how a place is spaced and named', (
+    tester,
+  ) async {
+    ParkingRecord place(String id, String floor, String zone, String spot) =>
+        ParkingRecord(
+          id: id,
+          vehicleId: 'demo-car',
+          floor: floor,
+          zone: zone,
+          spot: spot,
+          note: id == 'a' ? '엘리베이터 옆' : '',
+          createdBy: 'demo-me',
+          createdAt: recordedAt,
+        );
+    await showHome(
+      tester,
+      size: const Size(393, 1200),
+      records: [
+        place('a', 'B2', 'C', '24'),
+        place('b', 'F3', 'E', '7'),
+        written('c', '103동 P-27'),
+      ],
+    );
+    await tester.tap(find.text('주차 이력'));
+    await tester.pumpAndSettle();
+    const a = 'C구역 · 24번', b = 'E구역 · 7번', c = '103동 P-27';
+    for (final (query, row) in const [
+      ('지하 2층', a),
+      ('지하2층', a),
+      ('B2 C구역', a),
+      ('B2 · C구역 · 24번', a),
+      ('C24', a),
+      ('b2c24', a),
+      ('B2-C24', a),
+      ('엘리베이터옆', a),
+      ('3층', b),
+      ('지상 3층', b),
+      ('F3 E7', b),
+      ('103동p27', c),
+      ('P 27', c),
+    ]) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+      for (final other in [a, b, c]) {
+        expect(
+          find.text(other),
+          other == row ? findsOneWidget : findsNothing,
+          reason: '$query / $other',
+        );
+      }
+    }
+    for (final query in ['C25', '지하 3층', 'B2 E', '-', ' · ']) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+      expect(find.text('검색한 기록이 없어요'), findsOneWidget, reason: query);
+    }
+  });
+
+  testWidgets('history search never joins or splits numbers', (tester) async {
+    ParkingRecord place(String id, String floor, String zone, String spot) =>
+        ParkingRecord(
+          id: id,
+          vehicleId: 'demo-car',
+          floor: floor,
+          zone: zone,
+          spot: spot,
+          note: '',
+          createdBy: 'demo-me',
+          createdAt: recordedAt,
+        );
+    await showHome(
+      tester,
+      size: const Size(393, 1200),
+      records: [
+        written('a', 'B2 4번'),
+        place('b', 'B12', 'A1', '23'),
+        written('c', '103동 1204'),
+      ],
+    );
+    await tester.tap(find.text('주차 이력'));
+    await tester.pumpAndSettle();
+    const a = 'B2 4번', b = 'A1구역 · 23번', c = '103동 1204';
+    for (final (query, rows) in const [
+      ('24', <String>[]),
+      ('2층', <String>[]),
+      ('B24', <String>[]),
+      ('123', <String>[]),
+      ('03동', <String>[]),
+      ('204', <String>[]),
+      ('2 4', [a]),
+      ('B2-4', [a]),
+      ('12층', [b]),
+      ('A1 23', [b]),
+      ('23', [b]),
+      ('1204', [c]),
+      ('103동1204', [c]),
+      ('  ', [a, b, c]),
+    ]) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+      for (final row in [a, b, c]) {
+        expect(
+          find.text(row),
+          rows.contains(row) ? findsOneWidget : findsNothing,
+          reason: '$query / $row',
+        );
+      }
+    }
+  });
+
+  testWidgets('a place saved by floor is offered in both ways to write', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(393, 852),
+      records: [
+        written('a', 'B2 C24'),
+        // The same place, picked by floor and zone.
+        parked(spot: '24'),
+        parked(zone: 'D', spot: '7'),
+        parked(zone: 'D', spot: '7'),
+      ],
+    );
+    await tester.tap(find.text('주차 기록하기'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'B2 C24'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'B2 D구역 7번'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    await tester.tap(find.text('층·구역으로 입력'));
+    await tester.pumpAndSettle();
+    // Named for a screen reader only: the floors need the height.
+    expect(find.text('최근에 주차한 곳'), findsNothing);
+    expect(find.bySemanticsLabel('최근에 주차한 곳'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'B2 C24'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'B2 C구역 24번'), findsOneWidget);
+    final place = find.widgetWithText(ChoiceChip, 'B2 D구역 7번');
+    await tester.tap(place);
+    await tester.pumpAndSettle();
+    bool chosen(String label) => tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
+        .selected;
+    String number() => tester
+        .widget<TextField>(find.widgetWithText(TextField, '주차 번호 (선택)'))
+        .controller!
+        .text;
+    expect(chosen('B2'), isTrue);
+    expect(chosen('D'), isTrue);
+    expect(number(), '7');
+    await tester.tap(place);
+    await tester.pumpAndSettle();
+    expect(chosen('B2'), isFalse);
+    expect(number(), isEmpty);
+    // Typed values are never replaced by a tap on a place.
+    await tester.ensureVisible(find.widgetWithText(TextField, '주차 번호 (선택)'));
+    await tester.enterText(find.widgetWithText(TextField, '주차 번호 (선택)'), '9');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'B2 D구역 7번'), findsNothing);
+  });
+
+  testWidgets('a saved place is in view on a home that was scrolled', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      records: [written('small', 'B2 C24')],
+    );
+    await tester.drag(body, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(of: body, matching: find.byType(Scrollable)).first,
+    );
+    expect(scroll.position.pixels, greaterThan(0));
+    await tester.tap(find.widgetWithText(FilledButton, '주차 기록하기'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '주차 위치'), 'B3 A1');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('체험 기록 저장'));
+    await tester.tap(find.text('체험 기록 저장'));
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, 0);
+    // The message that names the saved place lies over it for a moment.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('B3 A1').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('320x568 with 2x text shows the record action unscrolled', (
+    tester,
+  ) async {
+    for (final long in [false, true]) {
+      await showHome(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2,
+        topInset: 20,
+        longValues: long,
+        records: long ? null : [written('small', 'B2 C24')],
+      );
+      final record = find.widgetWithText(FilledButton, '주차 기록하기');
+      expect(record.hitTestable(), findsOneWidget);
+      expect(tester.getRect(record).top, greaterThan(0));
+      expect(
+        tester.getRect(record).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(NavigationBar)).top),
+      );
+      // The demo is still named, under the location.
+      expect(
+        tester.getRect(find.textContaining('체험 중')).top,
+        greaterThan(tester.getRect(find.byType(HazardStripe).first).bottom),
+      );
+      if (!long) {
+        final sign = tester.getRect(find.text('B2 C24'));
+        expect(sign.bottom, lessThanOrEqualTo(tester.getRect(record).top));
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('320x568 with 2x text shows the last location unscrolled', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      topInset: 59,
+      bottomInset: 34,
+      records: [written('small', 'B2 C24')],
+    );
+    final place = find.text('B2 C24');
+    expect(place.hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(place).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.widgetWithText(FilledButton, '주차 기록하기')).top,
+      ),
+    );
+  });
+
+  testWidgets('a message stops growing with the text at 1.6x', (tester) async {
+    await showHome(tester, textScale: 2);
+    showMessage(tester.element(body), '저장했어요.');
+    await tester.pumpAndSettle();
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.text('저장했어요.'))).scale(10),
+      closeTo(16, .01),
+    );
+  });
+
+  testWidgets('320x568 with 2x text shows how to start adding the widget', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      topInset: 20,
+      records: [written('small', 'B2 C24')],
+    );
+    await tester.ensureVisible(find.text('추가 방법 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('추가 방법 보기'));
+    await tester.pumpAndSettle();
+    final title = find.text('홈 화면에 주차 위치 두기');
+    expect(
+      MediaQuery.textScalerOf(tester.element(title)).scale(10),
+      closeTo(13, .01),
+    );
+    final close = tester.getRect(find.text('닫기'));
+    expect(
+      tester.getRect(find.text('홈 화면의 빈 곳을 길게 눌러요.')).bottom,
+      lessThanOrEqualTo(close.top),
+    );
+    await tester.ensureVisible(find.textContaining('다른 가족의 새 기록은'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('다른 가족의 새 기록은').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the record action is reachable at 320x568 with 2x text', (
+    tester,
+  ) async {
+    await showHome(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      topInset: 20,
+      records: [written('small', 'B2 C24')],
+    );
+    double scaled(String text) =>
+        MediaQuery.textScalerOf(tester.element(find.text(text))).scale(10);
+    expect(scaled('마지막 주차 위치'), closeTo(13, .01));
+    expect(scaled('내 기록'), closeTo(16, .01));
+    await tester.drag(body, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    final record = find.widgetWithText(FilledButton, '주차 기록하기');
+    expect(
+      tester.getRect(record).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(NavigationBar)).top),
+    );
+    await tester.tap(record);
+    await tester.pumpAndSettle();
+    expect(find.text('어디에 주차했나요?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('history search does not keep filtering after leaving the tab', (
@@ -1090,8 +1450,11 @@ void main() {
             expect(field.hitTestable(), findsOneWidget);
             expect(tester.takeException(), isNull);
           }
-          final metadata = '${formatDate(recordedAt)} · $profileName님 기록';
-          for (final text in [note, metadata]) {
+          for (final text in [
+            note,
+            formatDate(recordedAt),
+            '$profileName님 기록',
+          ]) {
             await tester.ensureVisible(find.text(text));
             await tester.pumpAndSettle();
             expect(find.bySemanticsLabel(text), findsOneWidget);

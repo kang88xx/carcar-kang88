@@ -78,7 +78,10 @@ void main() {
       await tester.tap(find.text('층·구역으로 입력'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'B3'));
-      await tester.tap(find.widgetWithText(ChoiceChip, 'D'));
+      final zone = find.widgetWithText(ChoiceChip, 'D');
+      await tester.ensureVisible(zone);
+      await tester.pumpAndSettle();
+      await tester.tap(zone);
       await tester.pump();
       await tester.enterText(
         find.widgetWithText(TextField, '주차 번호 (선택)'),
@@ -143,7 +146,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('체험 종료'));
     await tester.pumpAndSettle();
-    expect(find.text('체험 시작하기'), findsOneWidget);
+    // The records are still here, and the way back in says so.
+    expect(find.text('체험 시작하기'), findsNothing);
+    expect(find.text('이어서 체험하기'), findsOneWidget);
     expect(find.text('마지막 주차 위치'), findsNothing);
   });
   testWidgets(
@@ -213,9 +218,38 @@ void main() {
     await tester.tap(close);
     await tester.pumpAndSettle();
     expect(find.text('기록을 그만둘까요?'), findsOneWidget);
-    await tester.tap(find.text('취소'));
+    // Staying is the prominent choice; leaving is offered quietly.
+    expect(find.widgetWithText(TextButton, '나가기'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '계속 입력'));
     await tester.pumpAndSettle();
     expect(find.text('어디에 주차했나요?'), findsOneWidget);
+  });
+  testWidgets('the demo explains sharing, its account notice and its exit', (
+    tester,
+  ) async {
+    await start(tester);
+    await demo(tester);
+    await tester.tap(find.text('우리 가족'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('가족 초대 안내'));
+    await tester.pumpAndSettle();
+    expect(find.text('가족 초대는 이렇게 해요'), findsOneWidget);
+    expect(find.text('체험 중에는 초대를 보낼 수 없어요.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.tap(find.byTooltip('닫기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('설정'));
+    await tester.pumpAndSettle();
+    final notice = find.text('개인정보 처리 안내');
+    await tester.ensureVisible(notice);
+    await tester.pumpAndSettle();
+    await tester.tap(notice);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('로그인하면 설정에서 계정을 삭제할 수 있습니다.'), findsOneWidget);
+    expect(find.textContaining('이 화면에서 직접 요청할'), findsNothing);
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('체험 기록은 이 기기에 남아요.'), findsOneWidget);
   });
   testWidgets('chips alone close without a discard confirmation', (
     tester,

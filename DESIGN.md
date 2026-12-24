@@ -1,5 +1,122 @@
 # Design
 
+## 현재 기준 · 2026-12-24
+
+이 절이 디자인의 단일 기준이다. 아래의 모든 절(날짜가 붙은 절 포함)과 다르면 이 절을 따른다. 아래 내용은 결정의 이력으로 남긴다. 값은 `lib/app/theme.dart`의 `Palette`·`AppText`와 `lib/shared/components.dart`에 있고, 바꿀 때는 코드와 이 절을 함께 고친다. 색의 기본 구성(크림 캔버스, 네이비 표지판, 파란 주 버튼)과 화면 구조는 2026-12-23 절 그대로다.
+
+### 글자
+
+NotoSansKR Regular(400)와 Bold(700)만 쓴다. 화면 글자의 최소 크기는 13이다.
+
+| 역할 (`AppText`) | 크기 / 굵기 / 줄 높이 | 쓰는 곳 | 글자 배율 상한 |
+| --- | --- | --- | --- |
+| `pageTitle` | 26 / 700 / 1.3 | 화면 제목 | 1.3 |
+| `title` | 20 / 700 / 1.4 | 홈의 차 이름, 시트·빈 화면 제목, 대화상자 제목, 가족 카드의 차 이름 | 1.3 (대화상자 제목과 가족 카드의 차 이름은 앱에서 상한을 두지 않는다. 위젯 추가 안내의 제목은 1.3) |
+| `action` | 16 / 700 / 기본 | 주 버튼. 입력값과 힌트는 같은 16에 400 | 없음 |
+| `label` | 15 / 700 / 기본 | 보조·글자 버튼, 칩, 행 제목 | 없음 (층·구역 칩은 1.3) |
+| `body` | 14 / 400 / 1.6 | 본문, 대화상자, 표지판의 메모·시각·작성자 | 없음 (표지판의 시각·작성자는 1.6) |
+| `caption` | 13 / 400 / 1.5 | 부제, 안내 상자, 묶음 이름, 이력의 시각 | 없음 (홈 머리글의 번호·아파트, 표지판의 ‘마지막 주차 위치’, 체험 안내 상자, 로그인 화면의 소개는 1.3. 잠깐 뜨는 알림은 본문이고 1.6) |
+
+자간은 `action`·`label`·`body`·`caption`이 0, `pageTitle`이 -0.9, `title`이 -0.5다. 낱말을 붙이는 `KeepAllText`는 역할과 관계없이 0이다.
+
+역할 밖의 크기는 다음뿐이다.
+
+- 위치 표지판: 한 줄 위치 60/52/44/40/34/28, 층 64(설명 없는 층 40), 구역 32, 번호 26, 기록 없음 24. 배율 상한 1.3(기록 없음 문구는 상한 없음).
+- 주차 위치 입력값 20/700, 로그인 화면 제목 36(좁으면 28)과 그 아래 한 줄 16, 넓은 화면의 화면 제목 30, 브랜드 글자 21·28.
+- 하단 탭과 넓은 화면의 옆 메뉴는 배율 상한이 1.3이다. 옆 메뉴 이름은 `label`이다.
+- 하단 탭 이름 11. 320px·1.3배에서 네 이름이 한 줄에 들어가야 해서 13을 지키지 못하는 유일한 예외이며 항상 아이콘과 함께 쓴다.
+- 원 안의 이름 첫 글자(홈)와 안내 번호는 13/700으로 고정하고 글자 배율을 따르지 않는다.
+
+### 간격
+
+새로 넣는 간격은 4 / 8 / 12 / 16 / 24만 쓴다. 화면 좌우 여백은 20(`screenGutter`, 넓은 화면 44), 시트 좌우 여백은 모든 시트가 16(`sheetGutter`)이다. 시트 안의 글자 링크는 좌우 안쪽 여백이 4다. 카드 안쪽 18~22와 예전부터 있던 6·10·14·18·20·22 간격은 아직 남아 있다. 새로 쓰지 않고, 그 자리를 고칠 때 가까운 단계로 옮긴다.
+
+### 모서리와 높이
+
+| 종류 | 모서리 | 높이 |
+| --- | --- | --- |
+| 카드와 위치 표지판 | 24 | 내용만큼 |
+| 시트(위쪽만), 대화상자, 하단 탭, 넓은 화면의 옆 메뉴 | 28 | 탭 72 |
+| 주 버튼 (`FilledButton`) | 18 | 56 |
+| 보조 버튼 (`OutlinedButton`) | 18 | 52. 로그인 화면의 Google 버튼만 옆의 Apple 버튼에 맞춰 56 |
+| 글자 버튼 | 18 | 48 |
+| 버튼 옆 카메라·앨범 버튼 | 18 | 옆 버튼과 같게 56·52 |
+| 입력칸, 안내 상자 | 16 | 내용만큼 |
+| 칩 | 14 | 층·구역 칩은 칠해진 면까지 48 |
+| 한 줄에 안 들어가는 위치 선택 | 14 | 전체 폭의 행, 최소 48, 글자만큼 늘어남 |
+| 촬영한 사진 미리보기 | 12 | 64 |
+| 아래에서 뜨는 알림(스낵바) | 18 | 내용만큼 |
+
+입력칸의 이름은 값이 있든 없든 칸 안 위쪽에 작게 둔다. 비어 있을 때 보일 예시가 있으면 힌트로 적는다.
+
+### 상태 색
+
+| 상태 | 토큰 | 대비 |
+| --- | --- | --- |
+| 누를 수 없는 버튼 | 면 `disabled` #D5D9E1, 글자 `disabledInk` #6E7888 | 3.15:1. 누를 수 없는 상태라 4.5:1 대상이 아니다. 보조 버튼의 크림색 `soft`와 구별되는 차가운 회색이다 |
+| 바꿀 수 없는 스위치 행 | 제목과 아이콘 `muted` #56627A | 흰 카드에서 6.1:1 |
+| 바꿀 수 없는 스위치 | 꺼짐: 손잡이 `switchOutline`, 테두리 `disabled`, 바탕 `soft`. 켜짐: 흰 손잡이, 바탕 `switchOutline` | 손잡이가 흰 카드에서 3.1:1 |
+| 사진을 읽는 중인 촬영 버튼 | 면 `highlight` #DCE6FB, 글자 `accentDeep` #173D9B | 7.7:1 |
+| 삭제·제거·나가기 확인 | 면 `roseInk` #95452D, 흰 글자 (`confirmAction(destructive: true)`) | 6.6:1 |
+| 오류 안내 | 면 `rose` #FFEDE7, 글자 `roseInk` | 5.9:1 |
+| 눌림 | 면 위에 글자색을 10% 얹는 Material 기본값. 따로 색을 두지 않는다 | |
+| 꺼진 스위치 | 손잡이 `muted`, 테두리 `switchOutline` #8A92A3, 바탕 `soft` | 흰 카드에서 손잡이 6.1:1, 테두리 3.1:1 |
+| 켜진 스위치 | 흰 손잡이, 바탕 `accent` #2457CE | 6.3:1 |
+
+‘누를 수 없는 버튼’의 회색을 쓰지 않는 예외는 둘이다. 새로고침 버튼은 불러오는 동안 흰 면을 유지하고 안에 진행 표시를 보인다. 시트 닫기 버튼은 저장하는 동안 면이 `soft`에서 `canvas`로 옅어진다.
+
+되돌릴 수 없거나 접근을 잃는 확인에만 `destructive`를 쓴다. 입력을 그만두는 확인은 해당하지 않는다. 그 확인에서는 남는 쪽(‘계속 입력’)이 주 버튼이고 ‘나가기’는 글자 버튼이다(`confirmAction(prefersCancel: true)`). 스위치는 iPhone에서도 앱의 Material 스위치를 쓴다.
+
+### 문구
+
+- 문장은 낱말 사이에서만 줄을 바꾼다. 본문·부제·안내에는 `KeepAllText`를 쓴다. 낱말 안에 U+2060을 넣어 그리고, 화면 낭독에는 원래 문장을 준다. 이 위젯은 자간을 0으로 둔다(넣은 문자마다 자간이 더해지기 때문이다). 한 줄보다 긴 낱말은 그 안에서 나뉜다. 위치 표지판의 큰 글자는 자간이 필요해 아직 적용하지 않았다.
+- 저장된 위치 값은 홈, 이력, 위치 선택 어디에서도 자르지 않는다. 한 줄에 들어가는 위치는 칩으로, 넘치는 위치는 전체 폭의 행으로 보인다. 홈 머리글의 차 이름과 번호는 한 줄, 아파트는 두 줄까지이며 넘치면 줄인다.
+- 따로 줄을 바꿀 수 있는 두 값(차 번호와 아파트, 표지판의 시각과 작성자)은 가운뎃점 없이 8px 띄운다. 한 문장으로 이어 쓰는 부제와 이력 행(엄마 · 어제 22:20, 층 10개 · 구역 12개)은 ‘ · ’로 나눈다.
+- 말투는 해요체다. 개인정보 처리 안내는 법적 고지라서 합니다체를 쓰는 예외다.
+- 지난 기록의 목록은 탭 이름과 같이 ‘이력’이라고 부른다(주차 이력). 한 건과 저장하는 동작은 ‘기록’이다(주차 기록하기, 검색한 기록이 없어요).
+- 이력 검색은 띄어쓰기, 가운뎃점, 붙임표, 대소문자를 가리지 않는다. 행에 보이는 위치·메모·작성자와 함께 같은 곳을 부르는 다른 말로도 찾는다: B2와 지하 2층, F3과 지상 3층, C구역 24번과 C24. 한 줄로 적은 위치는 적은 글자로만 찾는다. 숫자는 잇거나 자르지 않는다: 24로 ‘B2 4번’이나 124를 찾지 않는다. 구분 기호만 적으면 결과가 없다.
+- 체험에서 할 수 없는 일은 실제로 하는 방법을 알려 준다(가족 초대 안내, 계정 삭제). ‘체험 종료’는 기록이 이 기기에 남는다고 말하고, 남은 기록이 있으면 로그인 화면의 버튼은 ‘이어서 체험하기’다.
+- 시각은 `오늘 HH:mm` / `어제 HH:mm` / `M월 d일 HH:mm`, 다른 해는 앞에 `yyyy년`을 붙인다. 초대 기한은 `M월 d일 HH:mm까지`다. `2026. 12. 24.` 형식은 쓰지 않는다.
+
+### 접근성 최소 기준
+
+- 누르는 곳은 48×48 이상. 구역 칩은 여섯 칸이 기본이고, 쓸 수 있는 폭이 308px보다 좁으면(320px 화면) 세 칸으로 바꿔 48px 폭을 지킨다.
+- 글자 대비 4.5:1 이상. 누를 수 없는 버튼만 예외다. `test/chip_contrast_test.dart`가 색 조합을 확인한다.
+- 글자 2배에서도 홈의 ‘주차 기록하기’, 기록 시트의 저장과 닫기, 하단 탭 네 개는 잘리거나 가려지지 않고, 필요하면 스크롤해서 누를 수 있어야 한다. 기준 화면은 320×568이다. 저장 버튼은 글자 배율 1.3까지 시트 아래에 고정되고, 그보다 크면 내용 끝으로 내려간다. 휴대폰의 홈에서는 배율이 1.3보다 크면 ‘주차 기록하기’를 하단 탭 위에 고정한다. 그래서 스크롤하지 않아도 보인다. 글자 2배·320×568에서도 마지막 주차 위치는 처음 화면에 보인다. 이때 체험 안내 상자는 표지판 아래로 내려간다. 저장에 성공하면 홈을 맨 위로 올려 새 위치를 보인다. 시트의 저장 버튼이 내려가므로 ‘알림 쉬는 시간’의 ‘시간 저장’은 320×760·2배에서 처음 화면 아래에 있고 스크롤해야 보인다.
+- 상태를 색만으로 알리지 않는다. 오류에는 아이콘, 삭제 확인에는 동작 이름을 함께 쓴다. 칩의 선택은 `ink`와 `soft`의 밝기 차이(11.7:1)로 구별되므로 색만으로 알리는 것으로 보지 않으며, 화면 낭독에도 선택 상태를 준다.
+
+### 사진에서 위치 읽기
+
+원칙: 위치일 수 있는 줄은 말없이 버리지 않는다. 확실하지 않으면 채우지 않고 선택지로 보인다. 규칙은 `lib/core/models.dart`의 `readSign`에 있다.
+
+- 아예 보여 주지 않는 것: 차량 번호판(지역명이 붙은 것, 임시·외교·군용, 두 줄로 읽힌 것 포함), 전화번호, 날짜와 시각, 인터넷·메일 주소, `2.3m` 같은 소수 치수, 저장할 수 있는 길이를 넘는 줄, 글자나 숫자가 없는 줄.
+- 선택지로만 보이고 저절로 채우지 않는 것:
+  - 주차장 안내문(출구, 경차전용, 전기차 충전구역, `P`). 표지판을 찾았으면 선택지에서도 뺀다. 안내 낱말이 있어도 자리를 말하는 줄(소화전 옆 C24, 101동 입구)은 표지판으로 본다.
+  - 범위와 방향 안내(`B1~B3`, `← A1-A20`).
+  - 위치인지 아닌지 갈리는 줄(`103-1204`, `103호 1204`).
+  - 안내문 바로 위아래에 붙은 숫자(제한속도 표지의 `10`). 같은 숫자가 표지판과도 붙어 있으면 표지판 쪽으로 본다.
+  - 구역 글자 없이 `…구역`으로 끝나는 이름(`충편구역`처럼 잘못 읽힌 안내문이 많다)과 대문자 두세 글자 조각(`ET`). 차량 설정의 구역이거나 저장한 표현이면 위치로 본다.
+- 표지판에 이웃 줄을 붙일 때, 낱자모가 섞이거나 한글과 영문이 뒤섞인 줄(`ㅅT`, `CTT크TT`)은 붙이지 않는다.
+- 기울어진 사진: 줄의 높이는 글자 수와 폭으로 가늠한 높이를 넘지 않게 본다. 긴 작은 글씨가 기울어져 커 보이는 일을 막는다. 세로 사진(3:4)을 가정한다.
+- 뒤의 두 가지는 이 가족이 같은 표현을 두 번 이상 저장했으면 저절로 채울 수 있다. 안내문도 저장한 낱말이 있으면 위치로 본다. 숫자만 같은 것은 근거로 삼지 않는다.
+- 선택지는 여섯 개까지다. 가능성이 높은 줄이 먼저 온다.
+
+확인한 범위: 손으로 적은 장면 299개(기울기 ±5°~±20° 포함)와, 합성한 표지판 사진 240장을 실제 OCR 엔진(RapidOCR, 한국어)으로 읽은 결과다. 뒤의 것에서 잘못 채운 경우는 1장이다. 휴대폰의 Apple Vision·ML Kit이 아니고 실제 주차장 사진도 아니므로, 실사용 정확도를 말하지는 않는다.
+
+### 문제가 생겼을 때
+
+원칙: 무슨 일이 있었는지, 무엇이 남아 있는지, 다음에 무엇을 하면 되는지를 말한다. 이 기기에 저장해 둔 값을 최신이라고 하지 않는다. 서버가 확인하기 전에는 저장했다고도, 저장하지 못했다고도 단정하지 않는다.
+
+- 앱을 켜고 아직 확인하지 못한 위치: ‘저장된 위치예요. 최신 위치를 확인하고 있어요.’ 확인에 실패하면 ‘최신 위치를 확인하지 못했어요. 오늘 18:40에 확인한 위치예요.’ 시각을 모르면 ‘이전에 확인한 위치예요.’ 연결이 아닌 원인을 알면 뒤에 붙인다.
+- 원인을 알면 연결 탓으로 돌리지 않는다: 로그인 만료, 서버 문제, Apple 로그인 실패. 답이 15초 안에 없는 변경은 ‘응답이 늦어지고 있어요.’로 끝내고 시트를 다시 쓸 수 있게 한다.
+- 주차 기록의 답이 없을 때: ‘저장됐는지 확인하지 못했어요. 입력한 내용은 그대로 있어요. 다시 저장해 주세요.’
+- 로그인 만료와 계정 삭제 완료는 로그인 화면에 남기고, 다음에 로그인하거나 체험을 시작하면 지운다.
+- 등록·참여가 확인된 뒤 불러오지 못하면 등록 카드가 아니라 ‘주차 위치를 불러오지 못했어요’를 보인다. 내가 나가지 않았는데 공유 차량이 없어지면 등록 카드 위에 이유를 적는다.
+- 공유 해제는 서버가 확인하면 바로 목록에서 빼고 이름과 함께 알린다.
+- 로그아웃과 계정 삭제는 누른 자리의 글자로 진행을 보인다. 계정 삭제 실패는 사라지는 알림이 아니라 안내 상자로 남긴다.
+- 이력은 최근 200건까지 불러온다. 가득 찬 목록에서 찾지 못하면 그 범위를 말한다.
+- 안내 상자(`StatusNotice`)는 나타날 때 화면 낭독으로 읽는다.
+
 ## Source of truth
 Active · 2026-11-06. Flutter Android/iOS and browser preview. Evidence: docs/PRD.md, ARCHITECTURE.md, DECISIONS.md, ROADMAP_AND_QA.md the user's physical-iPhone lock-screen/Dynamic Island captures, current Flutter browser captures, and Mobbin iOS reference screens inspected on 2026-11-04. Latest product direction: Google sign-in, one family vehicle per account, owner-issued invitation links/codes, and floor-number launcher icons. The 2026-11-11 simplification decisions (docs/DECISIONS.md) are reflected in the sections below.
 
@@ -105,7 +222,7 @@ The user asked for QA, a real-use analysis and a redesign with free choice of co
 
 **Home.** The header is the car: the pillar mark, the vehicle name and one line with plate and apartment; refresh stays at the right. The greeting and the profile button are removed (the 설정 tab already goes there). The pillar mark shows the floor only when the launcher icon could (F1–F5, B1–B6), otherwise P: a whole written location is unreadable at that size. Before a car exists the header shows the 주디 brand. The last location is a navy sign card with a 6px hazard band inset at its foot (clear of the rounded corners), the same deep surface as the home widget. A one-line location is lettered at the largest step that fits (60/52/44px on one line, 40/34px on two, else 28px with no line limit, so it is always shown whole); floor-and-zone records show the floor at 64px. Caption 마지막 주차 위치, optional note, then time and author in #C3CEE2. Under it one row: 주차 기록하기 (labelled, primary, never wraps) and a 56px camera shortcut (표지판 바로 촬영) that opens the same sheet already photographing; the shortcut is hidden where on-device reading is unavailable. Then the family row and, after the first record, the widget guide.
 
-**Record sheet.** The location field shows its value at 20px Bold with a one-tap clear button. 표지판 촬영 is a pale blue tonal button. While nothing is written, 최근에 주차한 곳 offers up to four distinct one-line places from this car's history, newest first: one tap fills the field, the same tap takes it out, and it is not a draft that needs a discard confirmation. Typed words are never replaced by a chip (the chips hide once something is written), and a place picked this way gives way to the sign read from a photo instead of being joined to it. An emptied one-line form closes without a confirmation; a read photo or anything typed by floor still asks. Phone numbers and height limits read from a photo are not offered as a location. By floor, 지하 comes before 지상, and the two mode links share one row.
+**Record sheet.** The location field shows its value at 20px Bold with a one-tap clear button. 표지판 촬영 is a pale blue tonal button. While nothing is written, 최근에 주차한 곳 offers up to four distinct places from this car's history, newest first; places saved by floor read as one line (B2 C구역 24번), and B2 C24 is the same place. By floor, only places saved by floor are offered, because a written line cannot be split for sure, and the letters read from a photo take the block's place. By floor the block has no visible label, only one for a screen reader. One tap fills the field (by floor: floor, zone and number), the same tap takes it out, and it is not a draft that needs a discard confirmation. Typed words are never replaced by a chip (the chips hide once something is written), and a place picked this way gives way to the sign read from a photo instead of being joined to it. An emptied one-line form closes without a confirmation; a read photo or anything typed by floor still asks. Phone numbers and height limits read from a photo are not offered as a location. By floor, 지하 comes before 지상, and the two mode links share one row.
 
 **Other screens.** Page titles are Bold. History marks the latest record with a yellow 최근 badge and finds records by the words shown on screen (C구역, 24번). 설정 → 우리 주차장 shows counts instead of the full floor and zone lists. The 차량 찾기 표시 sheet and the sign-in example (marked 예시) use the same navy sign. An off switch keeps a visible outline. An invitation opened during the demo says to end the demo and sign in, with a button that does it.
 

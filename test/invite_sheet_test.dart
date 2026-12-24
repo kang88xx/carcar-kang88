@@ -60,6 +60,35 @@ class RemovingRepository extends OwnerRepository {
   Future<void> removeMember(String vehicleId, String userId) => removal.future;
 }
 
+/// The fill of the confirming button in an open dialog.
+Color? confirmFill(WidgetTester tester, String action) => tester
+    .widget<Material>(
+      find
+          .descendant(
+            of: find.widgetWithText(FilledButton, action),
+            matching: find.byType(Material),
+          )
+          .first,
+    )
+    .color;
+
+/// A car someone else owns, so this account can only leave it.
+class MemberRepository extends OwnerRepository {
+  int left = 0;
+  @override
+  String get userId => 'son';
+  @override
+  Future<List<Vehicle>> vehicles() async =>
+      left > 0 ? const [] : await super.vehicles();
+  @override
+  Future<List<FamilyMember>> members(String vehicleId) async => const [
+    FamilyMember(id: 'owner', name: '엄마', owner: true),
+    FamilyMember(id: 'son', name: '아들', owner: false),
+  ];
+  @override
+  Future<void> leave(String vehicleId) async => left++;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const native = MethodChannel('carcar/native');
@@ -151,10 +180,16 @@ void main() {
     expect(find.textContaining(code), findsNothing);
     expect(find.text('초대 코드'), findsNothing);
     expect(
-      inSheet(find.text('한 사람만, 24시간 안에 쓸 수 있어요. 가족마다 새로 보내 주세요.')),
+      inSheet(find.text('한 사람만 쓸 수 있어요. 가족마다 새로 보내 주세요.')),
       findsOneWidget,
     );
-    expect(inSheet(find.textContaining('만료: ')), findsOneWidget);
+    final end = DateTime.parse('2026-11-12T03:00:00Z').toLocal();
+    final time =
+        '${'${end.hour}'.padLeft(2, '0')}:${'${end.minute}'.padLeft(2, '0')}';
+    expect(
+      inSheet(find.text('${end.month}월 ${end.day}일 $time까지 쓸 수 있어요.')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('초대 링크 공유'));
     await settle(tester);
@@ -245,6 +280,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('아들 구성원 제거'));
     await tester.pumpAndSettle();
+    expect(confirmFill(tester, '공유 해제'), Palette.roseInk);
     await tester.tap(find.text('공유 해제'));
     await settle(tester);
     // Removing: the invite button waits, without claiming the progress.
@@ -261,6 +297,33 @@ void main() {
       isNotNull,
     );
     expect(removing.invites, 0);
+  });
+
+  sheetTest('leaving the car is confirmed as a destructive action', (
+    tester,
+  ) async {
+    final member = MemberRepository();
+    final controller = AppController(member);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: FamilyScreen(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('이 차량에서 나가기'));
+    await tester.tap(find.text('이 차량에서 나가기'));
+    await tester.pumpAndSettle();
+    expect(confirmFill(tester, '나가기'), Palette.roseInk);
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(member.left, 0);
   });
 
   sheetTest('one tap outside keeps the sheet; the close button ends it', (

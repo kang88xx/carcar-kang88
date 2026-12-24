@@ -310,11 +310,13 @@ void main() {
         expect(notice.hitTestable(), findsOneWidget);
         expect(
           tester
-              .renderObject<RenderParagraph>(find.text(message))
+              .renderObject<RenderParagraph>(
+                find.text(keepWords(message), findRichText: true).last,
+              )
               .getBoxesForSelection(
-                const TextSelection(
+                TextSelection(
                   baseOffset: 0,
-                  extentOffset: message.length,
+                  extentOffset: keepWords(message).length,
                 ),
               )
               .map((box) => box.top)

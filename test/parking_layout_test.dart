@@ -9,6 +9,7 @@ import 'package:carcar/features/management.dart' show openFinding;
 import 'package:carcar/features/parking_form.dart';
 import 'package:carcar/shared/components.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,6 +130,8 @@ void main() {
     await tester.tap(find.text('기록 열기'));
     await tester.pumpAndSettle();
     if (structured) {
+      await tester.ensureVisible(find.text('층·구역으로 입력'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('층·구역으로 입력'));
       await tester.pumpAndSettle();
     }
@@ -173,7 +176,7 @@ void main() {
   ) async {
     final controller = await openForm(tester, structured: false);
     final calls = recordDisplayCalls();
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'B1'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextField, '주차 위치'),
@@ -248,6 +251,76 @@ void main() {
     expect(labels(calls, 'startFinding'), isEmpty);
   });
 
+  testWidgets('a place too long for a chip is shown whole in its own fill', (
+    tester,
+  ) async {
+    final font = FontLoader('NotoSansKR')
+      ..addFont(rootBundle.load('assets/fonts/NotoSansKR-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/NotoSansKR-Bold.ttf'));
+    await font.load();
+    final semantics = tester.ensureSemantics();
+    await openForm(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      structured: false,
+    );
+    const places = ['정문 옆 분수대 벤치 앞', '롯데백화점 본점 지하 3층 에스컬레이터 옆'];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      pickerChannel,
+      (_) async => '/local/sign.jpg',
+    );
+    recordDisplayCalls(recognize: () => ['B2', ...places].join('\n'));
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'B2'), findsOneWidget);
+    final field = find.widgetWithText(TextField, '주차 위치');
+    String written() => tester.widget<TextField>(field).controller!.text;
+    for (final (index, place) in places.indexed) {
+      final row = find.ancestor(
+        of: find.text(place),
+        matching: find.byType(InkWell),
+      );
+      expect(row, findsOneWidget);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: row, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(paragraph.maxLines, isNull);
+      expect(
+        paragraph.size.height,
+        greaterThan(
+          paragraph.getFullHeightForCaret(const TextPosition(offset: 0)) *
+              (index + 1.5),
+        ),
+      );
+      final fill = tester.getRect(
+        find.ancestor(of: row, matching: find.byType(Material)).first,
+      );
+      final text = paragraph.localToGlobal(Offset.zero) & paragraph.size;
+      expect(fill.contains(text.topLeft), isTrue);
+      expect(fill.contains(text.bottomRight), isTrue);
+      final before = written().contains(place);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(written().contains(place), !before);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(place)),
+        isSemantics(
+          isButton: true,
+          hasSelectedState: true,
+          isSelected: !before,
+        ),
+      );
+    }
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+
   testWidgets('a typed location clears with one tap', (tester) async {
     await openForm(tester, structured: false);
     final field = find.widgetWithText(TextField, '주차 위치');
@@ -261,8 +334,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     expect(find.byTooltip('위치 지우기'), findsNothing);
-    // The demo starts with floor-and-zone records only: nothing to offer.
-    expect(find.text('최근에 주차한 곳'), findsNothing);
+    // Emptied, the form offers the places of the demo's own records again.
+    expect(find.text('최근에 주차한 곳'), findsOneWidget);
     await tester.tap(find.text('체험 기록 저장'));
     await tester.pumpAndSettle();
     expect(find.text('주차 위치를 입력해 주세요.'), findsOneWidget);
@@ -673,6 +746,38 @@ void main() {
     },
   );
 
+  testWidgets('the camera icon keeps its distance from large text', (
+    tester,
+  ) async {
+    await openForm(tester, textScale: 2, structured: false);
+    expect(
+      tester.getRect(find.text('표지판 촬영')).left -
+          tester.getRect(find.byIcon(Icons.photo_camera_outlined)).right,
+      8,
+    );
+  });
+
+  testWidgets('a photo replaces a place picked by floor and zone', (
+    tester,
+  ) async {
+    await openForm(tester);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/tmp/none.jpg');
+    recordDisplayCalls(recognize: () => 'B5');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'B2 C구역 24번'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    String value(String label) => tester
+        .widget<TextField>(find.widgetWithText(TextField, label))
+        .controller!
+        .text;
+    expect(value('층수'), 'B5');
+    // Nothing of the old place is mixed into the new one.
+    expect(value('구역'), isEmpty);
+    expect(value('주차 번호 (선택)'), isEmpty);
+  });
+
   testWidgets('cancelled camera leaves manual custom location available', (
     tester,
   ) async {
@@ -688,7 +793,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(pickerCalls, 1);
     expect(controller.latest?.id, latest);
-    await tester.tap(find.text('직접 입력'));
+    await tester.tap(find.text('층·구역 직접 쓰기'));
     await tester.pumpAndSettle();
     for (final entry in [('층수', '옥상'), ('구역', '동쪽 입구')]) {
       final field = find.widgetWithText(TextField, entry.$1);
@@ -768,36 +873,56 @@ void main() {
   );
 
   for (final width in [320.0, 393.0]) {
-    testWidgets('iOS ${width}px keeps floor and zone groups in single rows', (
-      tester,
-    ) async {
-      await openForm(tester, size: Size(width, 852), textScale: 1.3);
-      expect(find.text('지상'), findsOneWidget);
-      expect(find.text('지하'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'B6'), findsNothing);
-      for (final row in [
-        ['F1', 'F2', 'F3', 'F4', 'F5'],
-        ['B1', 'B2', 'B3', 'B4', 'B5'],
-        ['A', 'B', 'C', 'D', 'E', 'F'],
-        ['가', '나', '다', '라', '마', '바'],
-      ]) {
-        final chips = row.map(
-          (label) => find.widgetWithText(ChoiceChip, label),
-        );
-        await tester.ensureVisible(chips.first);
-        await tester.pumpAndSettle();
-        final bounds = chips.map(tester.getRect).toList();
-        expect(
-          bounds.every((rect) => (rect.top - bounds.first.top).abs() < 1),
-          isTrue,
-        );
-        expect(bounds.first.left, greaterThanOrEqualTo(16));
-        expect(bounds.last.right, lessThanOrEqualTo(width - 16));
-      }
-      expect(find.widgetWithText(TextField, '가족에게 남길 메모 (선택)'), findsNothing);
-      expect(find.text('층수와 구역을 선택해 주세요.'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+    testWidgets(
+      'iOS ${width}px keeps every floor and zone choice 48px and in reach',
+      (tester) async {
+        await openForm(tester, size: Size(width, 852), textScale: 1.3);
+        expect(find.text('지상'), findsOneWidget);
+        expect(find.text('지하'), findsOneWidget);
+        expect(find.widgetWithText(ChoiceChip, 'B6'), findsNothing);
+        // Six zones across would be under 48px wide inside a 320px sheet.
+        final zoneRows = width - 32 < 308
+            ? [
+                ['A', 'B', 'C'],
+                ['D', 'E', 'F'],
+                ['가', '나', '다'],
+                ['라', '마', '바'],
+              ]
+            : [
+                ['A', 'B', 'C', 'D', 'E', 'F'],
+                ['가', '나', '다', '라', '마', '바'],
+              ];
+        for (final row in [
+          ['F1', 'F2', 'F3', 'F4', 'F5'],
+          ['B1', 'B2', 'B3', 'B4', 'B5'],
+          ...zoneRows,
+        ]) {
+          final chips = row.map(
+            (label) => find.widgetWithText(ChoiceChip, label),
+          );
+          await tester.ensureVisible(chips.first);
+          await tester.pumpAndSettle();
+          final bounds = chips.map(tester.getRect).toList();
+          expect(
+            bounds.every((rect) => (rect.top - bounds.first.top).abs() < 1),
+            isTrue,
+          );
+          for (final chip in chips) {
+            expect(tester.getSize(chip).width, greaterThanOrEqualTo(48));
+            // The fill itself, not only the area that takes the tap.
+            final fill = find
+                .descendant(of: chip, matching: find.byType(Material))
+                .first;
+            expect(tester.getSize(fill).height, 48);
+          }
+          expect(bounds.first.left, greaterThanOrEqualTo(16));
+          expect(bounds.last.right, lessThanOrEqualTo(width - 16));
+        }
+        expect(find.widgetWithText(TextField, '가족에게 남길 메모 (선택)'), findsNothing);
+        expect(find.text('층수와 구역을 선택해 주세요.'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final zone in ['F', '바']) {
@@ -831,6 +956,8 @@ void main() {
       customZones: ['동문앞', '동문뒤'],
     );
     final floor = find.widgetWithText(ChoiceChip, 'F1');
+    await tester.ensureVisible(floor);
+    await tester.pumpAndSettle();
     await tester.tap(floor);
     for (final label in ['동문앞', '동문뒤']) {
       final choice = find.widgetWithText(ChoiceChip, label);
@@ -1025,7 +1152,10 @@ void main() {
     expect(controller.latest?.id, confirmed);
     expect(find.textContaining('저장했어요'), findsNothing);
     expect(find.byType(ParkingForm), findsOneWidget);
-    expect(find.text('연결이 불안정해요. 다시 시도해 주세요.'), findsOneWidget);
+    expect(
+      find.text('저장됐는지 확인하지 못했어요. 입력한 내용은 그대로 있어요. 다시 저장해 주세요.'),
+      findsOneWidget,
+    );
     for (final label in ['B3', 'D']) {
       expect(
         tester

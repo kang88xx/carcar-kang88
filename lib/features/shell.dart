@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../app/theme.dart';
@@ -47,11 +48,20 @@ class _AppShellState extends State<AppShell> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   bool _parkingFormOpen = false, _widgetLinkScheduled = false;
-  bool _joining = false;
-  String? _joinError;
+  bool _joining = false, _loggingOut = false;
+  String? _joinError, _logoutError;
+  String? _finishedJoin;
   int? _handledWidgetLinkId;
   late bool _bannerHidden = widget.preferences.getBool(_bannerKey) ?? false;
   AppController get c => widget.controller;
+
+  /// Large text can push the record button below the fold of a phone, so there
+  /// it stays above the tabs instead of following the location.
+  bool _pinsRecord(bool wide) =>
+      !wide &&
+      _tab == 0 &&
+      c.vehicle != null &&
+      MediaQuery.textScalerOf(context).scale(16) > 16 * headlineMaxTextScale;
   static const _labels = ['주차 위치', '주차 이력', '우리 가족', '설정'];
   static const _icons = [
     Icons.local_parking_rounded,
@@ -63,6 +73,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     c.addListener(_scheduleWidgetLink);
+    c.addListener(_finishLateJoin);
     _scheduleWidgetLink();
   }
 
@@ -71,9 +82,20 @@ class _AppShellState extends State<AppShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != c) {
       oldWidget.controller.removeListener(_scheduleWidgetLink);
+      oldWidget.controller.removeListener(_finishLateJoin);
       c.addListener(_scheduleWidgetLink);
+      c.addListener(_finishLateJoin);
     }
     _scheduleWidgetLink();
+  }
+
+  /// A join whose answer never came can still have gone through. Then its
+  /// invitation is used up and its error is out of date.
+  void _finishLateJoin() {
+    if (c.lateJoin == null || c.lateJoin == _finishedJoin) return;
+    _finishedJoin = c.lateJoin;
+    _joinError = null;
+    unawaited(widget.onClearInvite?.call());
   }
 
   void _scheduleWidgetLink() {
@@ -107,7 +129,9 @@ class _AppShellState extends State<AppShell> {
     if (_parkingFormOpen || c.vehicle == null) return;
     _parkingFormOpen = true;
     try {
-      await openParkingForm(context, c, camera: camera);
+      final saved = await openParkingForm(context, c, camera: camera);
+      // The new location is what a save is checked by: bring it into view.
+      if (saved && mounted && _scroll.hasClients) _scroll.jumpTo(0);
     } finally {
       _parkingFormOpen = false;
     }
@@ -116,6 +140,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     c.removeListener(_scheduleWidgetLink);
+    c.removeListener(_finishLateJoin);
     _search.dispose();
     _scroll.dispose();
     super.dispose();
@@ -149,10 +174,48 @@ class _AppShellState extends State<AppShell> {
   bool get _firstLoadFailed =>
       c.vehicle == null && c.lastSynced == null && c.error != null && _tab != 3;
 
+  /// The place on screen comes from this device and the server has not
+  /// confirmed it since the app opened.
+  bool get _checkingSaved =>
+      c.loading &&
+      c.lastSynced == null &&
+      c.latest != null &&
+      !c.isDemo &&
+      _tab < 2;
+
+  /// What a failed refresh leaves on screen, and since when it is known.
+  String get _refreshFailed {
+    if (c.latest == null || c.isDemo) return c.error!;
+    final at = c.lastSynced ?? c.lastSeenAt;
+    return [
+      '최신 위치를 확인하지 못했어요.',
+      '${at == null ? '이전' : formatDate(at)}에 확인한 위치예요.',
+      if (c.error != connectionProblem) c.error!,
+    ].join(' ');
+  }
+
+  Future<void> _logout() async {
+    if (_loggingOut) return;
+    setState(() {
+      _loggingOut = true;
+      _logoutError = null;
+    });
+    try {
+      await widget.onLogout();
+    } on Object catch (e) {
+      if (mounted) setState(() => _logoutError = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loggingOut = false);
+    }
+  }
+
   /// A received invitation next to an already connected vehicle. Not while
   /// this invitation itself is being joined and is about to be cleared.
   bool get _inviteUnusable =>
-      widget.pendingInvite != null && c.vehicle != null && !_joining;
+      widget.pendingInvite != null &&
+      widget.pendingInvite != c.lateJoin &&
+      c.vehicle != null &&
+      !_joining;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -163,7 +226,25 @@ class _AppShellState extends State<AppShell> {
             constraints.maxWidth >= wideLayoutBreakpoint &&
             constraints.maxHeight >= 520;
         return Scaffold(
-          bottomNavigationBar: wide ? null : _floatingBar(),
+          bottomNavigationBar: wide
+              ? null
+              : _pinsRecord(wide)
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        screenGutter,
+                        8,
+                        screenGutter,
+                        0,
+                      ),
+                      child: _recordActions(),
+                    ),
+                    _floatingBar(),
+                  ],
+                )
+              : _floatingBar(),
           body: SafeArea(
             bottom: false,
             child: Row(
@@ -179,9 +260,9 @@ class _AppShellState extends State<AppShell> {
                           constraints: const BoxConstraints(maxWidth: 1056),
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
-                              wide ? 44 : 20,
+                              wide ? 44 : screenGutter,
                               wide ? 38 : 12,
-                              wide ? 44 : 20,
+                              wide ? 44 : screenGutter,
                               22,
                             ),
                             child: _top(wide),
@@ -204,9 +285,9 @@ class _AppShellState extends State<AppShell> {
                                     ),
                                     child: Padding(
                                       padding: EdgeInsets.fromLTRB(
-                                        wide ? 44 : 20,
+                                        wide ? 44 : screenGutter,
                                         0,
-                                        wide ? 44 : 20,
+                                        wide ? 44 : screenGutter,
                                         40,
                                       ),
                                       child: Column(
@@ -218,6 +299,11 @@ class _AppShellState extends State<AppShell> {
                                               widget.inviteNotice!,
                                               error: true,
                                             ),
+                                          if (_logoutError != null)
+                                            StatusNotice(
+                                              _logoutError!,
+                                              error: true,
+                                            ),
                                           if (_inviteUnusable)
                                             StatusNotice(
                                               c.isDemo
@@ -226,7 +312,9 @@ class _AppShellState extends State<AppShell> {
                                             ),
                                           if (_inviteUnusable && c.isDemo)
                                             FilledButton(
-                                              onPressed: widget.onLogout,
+                                              onPressed: _loggingOut
+                                                  ? null
+                                                  : _logout,
                                               child: const Text('체험 끝내고 로그인하기'),
                                             ),
                                           if (_inviteUnusable)
@@ -234,21 +322,16 @@ class _AppShellState extends State<AppShell> {
                                               onPressed: widget.onClearInvite,
                                               child: const Text('받은 초대 닫기'),
                                             ),
-                                          if (c.isDemo)
+                                          if (c.isDemo && !_pinsRecord(wide))
+                                            _demoNotice(),
+                                          if (_checkingSaved)
                                             const StatusNotice(
-                                              '체험 중 · 기록은 이 기기에만 저장돼요.',
-                                            ),
-                                          if (c.error != null &&
+                                              '저장된 위치예요. 최신 위치를 확인하고 있어요.',
+                                            )
+                                          else if (c.error != null &&
                                               !_firstLoadFailed)
                                             StatusNotice(
-                                              // Shown from this device's
-                                              // copy: say so, the car may
-                                              // have moved since.
-                                              c.lastSynced == null &&
-                                                      c.vehicle != null &&
-                                                      !c.isDemo
-                                                  ? '${c.error!} 마지막으로 확인한 위치를 보여 드려요.'
-                                                  : c.error!,
+                                              _refreshFailed,
                                               error: true,
                                               onRetry: c.refresh,
                                             ),
@@ -256,10 +339,21 @@ class _AppShellState extends State<AppShell> {
                                             StatusNotice(c.widgetWarning!),
                                           if (c.loading && c.vehicles.isEmpty)
                                             const Padding(
-                                              padding: EdgeInsets.all(60),
-                                              child: Center(
-                                                child:
-                                                    CircularProgressIndicator(),
+                                              padding: EdgeInsets.symmetric(
+                                                vertical: 60,
+                                              ),
+                                              child: Column(
+                                                children: [
+                                                  CircularProgressIndicator(),
+                                                  SizedBox(height: 16),
+                                                  KeepAllText(
+                                                    '주차 위치를 불러오는 중이에요',
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      color: Palette.muted,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             )
                                           else if (_firstLoadFailed)
@@ -269,7 +363,7 @@ class _AppShellState extends State<AppShell> {
                                             _onboarding()
                                           else
                                             switch (_tab) {
-                                              0 => _home(),
+                                              0 => _home(wide),
                                               1 => _history(),
                                               2 => FamilyScreen(controller: c),
                                               _ => SettingsScreen(
@@ -348,44 +442,39 @@ class _AppShellState extends State<AppShell> {
     child: Surface(
       radius: 28,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: Brand(location: _pillarFloor),
-          ),
-          const SizedBox(height: 40),
-          ...List.generate(
-            4,
-            (i) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: ListTile(
-                shape: const StadiumBorder(),
-                selected: _tab == i,
-                selectedTileColor: Palette.highlight,
-                selectedColor: Palette.ink,
-                leading: Icon(_icons[i]),
-                title: Text(
-                  _labels[i],
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
+      // Same limit as the bottom bar: the menu has a fixed height to fit.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: headlineMaxTextScale,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Brand(location: _pillarFloor),
+            ),
+            const SizedBox(height: 40),
+            ...List.generate(
+              4,
+              (i) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: ListTile(
+                  shape: const StadiumBorder(),
+                  selected: _tab == i,
+                  selectedTileColor: Palette.highlight,
+                  selectedColor: Palette.ink,
+                  leading: Icon(_icons[i]),
+                  title: Text(_labels[i], style: AppText.label),
+                  onTap: () => _navigate(i),
                 ),
-                onTap: () => _navigate(i),
               ),
             ),
-          ),
-          const Spacer(),
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text(
-              '가족과 함께 기억하는\n우리 차의 자리',
-              style: TextStyle(color: Palette.muted, fontSize: 12, height: 1.8),
+            const Spacer(),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('가족과 함께 기억하는\n우리 차의 자리', style: AppText.caption),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -438,15 +527,22 @@ class _AppShellState extends State<AppShell> {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                Text(
-                  '${vehicle.plate} · ${vehicle.apartment}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Palette.muted,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
+                // Side by side where both fit, otherwise under each other.
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (text, lines) in [
+                      (vehicle.plate, 1),
+                      (vehicle.apartment, 2),
+                    ])
+                      if (text.isNotEmpty)
+                        KeepAllText(
+                          text,
+                          maxLines: lines,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption,
+                        ),
+                  ],
                 ),
               ],
             ),
@@ -507,11 +603,12 @@ class _AppShellState extends State<AppShell> {
 
   Widget _onboarding() {
     final invited = widget.pendingInvite != null;
-    return Surface(
+    final locked = _joining || _loggingOut;
+    final card = Surface(
       child: EmptyState(
         icon: Icons.directions_car_outlined,
-        title: invited ? '가족 초대를 받았어요' : '우리 가족의 차 한 대',
-        description: invited ? '가족 차의 주차 위치를 함께 봐요.' : '가족 차에는 받은 초대로 참여해요.',
+        title: invited ? '가족 초대를 받았어요' : '차량을 연결해 주세요',
+        description: invited ? '가족 차의 주차 위치를 함께 봐요.' : '새로 등록하거나 받은 초대로 참여해요.',
         action: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -519,49 +616,70 @@ class _AppShellState extends State<AppShell> {
             if (invited) ...[
               BusyButton(
                 label: '참여하기',
-                onPressed: _joinInvited,
+                onPressed: _loggingOut ? null : _joinInvited,
                 busy: _joining,
               ),
               const SizedBox(height: 10),
               OutlinedButton(
-                onPressed: _joining ? null : _createVehicle,
+                onPressed: locked ? null : _createVehicle,
                 child: const Text('새 차량 등록'),
               ),
             ] else ...[
               FilledButton.icon(
-                onPressed: _createVehicle,
+                onPressed: locked ? null : _createVehicle,
                 icon: const Icon(Icons.add),
                 label: const Text('새 차량 등록'),
               ),
               const SizedBox(height: 10),
               OutlinedButton(
-                onPressed: () async {
-                  setState(() => _joinError = null);
-                  if (await openJoinVehicle(context, c)) {
-                    await widget.onClearInvite?.call();
-                  }
-                },
+                onPressed: locked
+                    ? null
+                    : () async {
+                        setState(() => _joinError = null);
+                        if (await openJoinVehicle(context, c)) {
+                          await widget.onClearInvite?.call();
+                        }
+                      },
                 child: const Text('받은 초대로 참여'),
               ),
             ],
             TextButton(
-              onPressed: _joining ? null : widget.onLogout,
-              child: const Text('로그아웃'),
+              onPressed: locked ? null : _logout,
+              child: Text(_loggingOut ? '로그아웃하는 중이에요…' : '로그아웃'),
             ),
           ],
         ),
       ),
     );
+    if (!c.shareEnded) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const StatusNotice('이 차량의 공유가 끝났어요. 다시 보려면 가족에게 새 초대를 받아 주세요.'),
+        card,
+      ],
+    );
   }
 
-  Widget _home() => LayoutBuilder(
+  Widget _demoNotice() => MediaQuery.withClampedTextScaling(
+    maxScaleFactor: headlineMaxTextScale,
+    child: const StatusNotice('체험 중 · 기록은 이 기기에만 저장돼요.'),
+  );
+
+  Widget _home(bool wide) => LayoutBuilder(
     builder: (context, constraints) {
       final primary = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _locationSign(),
-          const SizedBox(height: 12),
-          _recordActions(),
+          if (!_pinsRecord(wide)) ...[
+            const SizedBox(height: 12),
+            _recordActions(),
+          ] else if (c.isDemo) ...[
+            // The location comes first where little fits above the button.
+            const SizedBox(height: 12),
+            _demoNotice(),
+          ],
         ],
       );
       final secondary = Column(
@@ -625,7 +743,7 @@ class _AppShellState extends State<AppShell> {
 
   /// The last location, lettered like the sign on a garage pillar.
   Widget _locationSign() => ClipRRect(
-    borderRadius: BorderRadius.circular(28),
+    borderRadius: BorderRadius.circular(24),
     child: ColoredBox(
       color: Palette.ink,
       child: Column(
@@ -657,7 +775,7 @@ class _AppShellState extends State<AppShell> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            KeepAllText(
               '아직 주차 기록이 없어요',
               style: TextStyle(
                 fontSize: 24,
@@ -668,9 +786,9 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
             SizedBox(height: 8),
-            Text(
+            KeepAllText(
               '아래 버튼을 눌러 첫 위치를 남겨보세요.',
-              style: TextStyle(color: Palette.onInkMuted, height: 1.6),
+              style: TextStyle(color: Palette.onInkMuted),
             ),
           ],
         ),
@@ -698,7 +816,7 @@ class _AppShellState extends State<AppShell> {
         if (description != null)
           Text(
             description,
-            style: const TextStyle(fontSize: 14, color: Palette.onInkMuted),
+            style: AppText.body.copyWith(color: Palette.onInkMuted),
           ),
       ],
     );
@@ -731,12 +849,14 @@ class _AppShellState extends State<AppShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          '마지막 주차 위치',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: Palette.onInkMuted,
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: headlineMaxTextScale,
+          child: Text(
+            '마지막 주차 위치',
+            style: AppText.caption.copyWith(
+              fontWeight: FontWeight.w700,
+              color: Palette.onInkMuted,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -757,60 +877,58 @@ class _AppShellState extends State<AppShell> {
         ),
         if (r.note.isNotEmpty) ...[
           const SizedBox(height: 12),
-          Text(
-            r.note,
-            style: const TextStyle(fontSize: 15, height: 1.6, color: white),
-          ),
+          KeepAllText(r.note, style: AppText.body.copyWith(color: white)),
         ],
-        const SizedBox(height: 14),
-        Text(
-          '${formatDate(r.createdAt)} · $attribution',
-          style: const TextStyle(fontSize: 15, color: Palette.onInkMuted),
+        const SizedBox(height: 12),
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: metaMaxTextScale,
+          child: Wrap(
+            spacing: 8,
+            children: [
+              for (final text in [formatDate(r.createdAt), attribution])
+                KeepAllText(
+                  text,
+                  style: AppText.body.copyWith(color: Palette.onInkMuted),
+                ),
+            ],
+          ),
         ),
       ],
     );
   }
 
   Widget _widgetBanner() => Surface(
-    padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
-    child: Column(
+    padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+    child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Icon(Icons.widgets_outlined, color: Palette.ink, size: 24),
-            ),
-            const SizedBox(width: 14),
-            const Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(top: 4),
-                child: Text(
-                  '위젯에서 주차 위치를 보고, ‘주차 기록’을 눌러 표지판을 바로 찍어요.',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              onPressed: _hideBanner,
-              tooltip: '위젯 안내 닫기',
-              icon: const Icon(Icons.close_rounded, size: 20),
-            ),
-          ],
+        const Padding(
+          padding: EdgeInsets.only(top: 12),
+          child: Icon(Icons.widgets_outlined, color: Palette.ink, size: 24),
         ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsets.only(left: 38),
-          child: TextButton(
-            onPressed: () => showWidgetGuide(context),
-            child: const Text('추가 방법 보기'),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 12, 0, 0),
+                child: KeepAllText('위젯에서 바로 보고 찍어요.'),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                onPressed: () => showWidgetGuide(context),
+                child: const Text('추가 방법 보기'),
+              ),
+            ],
           ),
+        ),
+        IconButton(
+          onPressed: _hideBanner,
+          tooltip: '위젯 안내 닫기',
+          icon: const Icon(Icons.close_rounded, size: 20),
         ),
       ],
     ),
@@ -844,8 +962,9 @@ class _AppShellState extends State<AppShell> {
                         alignment: Alignment.center,
                         child: Text(
                           m.name.characters.first,
-                          style: const TextStyle(
-                            fontSize: 11,
+                          // Fixed: the circle does not grow with the text.
+                          textScaler: TextScaler.noScaling,
+                          style: AppText.caption.copyWith(
                             fontWeight: FontWeight.w700,
                             color: Palette.ink,
                           ),
@@ -857,16 +976,13 @@ class _AppShellState extends State<AppShell> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
+              child: KeepAllText(
                 c.isDemo
-                    ? '가족과 함께 사용하는 모습을 둘러보세요'
+                    ? '가족 공유를 둘러보세요'
                     : c.members.length <= 1
                     ? '가족을 초대해 함께 확인해 보세요'
                     : '${c.members.length}명이 함께 위치를 확인하고 있어요',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: AppText.body.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             const Icon(
@@ -909,11 +1025,7 @@ class _AppShellState extends State<AppShell> {
                   ? const Icon(Icons.location_on_outlined)
                   : Text(
                       r.floor,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        letterSpacing: -.5,
-                      ),
+                      style: AppText.label.copyWith(letterSpacing: -.5),
                     ),
             ),
             const SizedBox(width: 14),
@@ -921,30 +1033,21 @@ class _AppShellState extends State<AppShell> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  KeepAllText(
                     r.locationLabel.isNotEmpty
                         ? r.locationLabel
                         : '${zoneLabel(r.zone)}${r.spot.isEmpty ? '' : ' · ${spotLabel(r.spot)}'}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
+                    style: AppText.label,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
+                  const SizedBox(height: 4),
+                  KeepAllText(
                     '${c.author(r.createdBy)} · ${formatDate(r.createdAt)}',
-                    style: const TextStyle(color: Palette.muted, fontSize: 12),
+                    style: AppText.caption,
                   ),
                   if (_tab == 1 && r.note.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        r.note,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: Palette.muted,
-                        ),
-                      ),
+                      padding: const EdgeInsets.only(top: 4),
+                      child: KeepAllText(r.note, style: AppText.caption),
                     ),
                 ],
               ),
@@ -960,12 +1063,12 @@ class _AppShellState extends State<AppShell> {
                   color: Palette.signal,
                   shape: StadiumBorder(),
                 ),
-                child: const Text(
+                child: Text(
                   '최근',
-                  style: TextStyle(
+                  style: AppText.caption.copyWith(
                     color: Palette.ink,
-                    fontSize: 11,
                     fontWeight: FontWeight.w700,
+                    height: 1.2,
                   ),
                 ),
               ),
@@ -977,14 +1080,18 @@ class _AppShellState extends State<AppShell> {
   );
 
   Widget _history() {
-    // The words on screen (C구역, 24번) are searchable as well as what was typed.
-    final query = _search.text.trim().toLowerCase();
+    final blank = _search.text.trim().isEmpty;
+    final query = _searchPattern(_search.text);
     final results = c.records
         .where(
           (r) =>
-              '${r.position} ${r.zone.isEmpty ? '' : zoneLabel(r.zone)} ${r.spot.isEmpty ? '' : spotLabel(r.spot)} ${r.floor} ${r.zone} ${r.spot} ${r.note} ${c.author(r.createdBy)}'
-                  .toLowerCase()
-                  .contains(query),
+              blank ||
+              query != null &&
+                  [
+                    ..._placeNames(r),
+                    r.note,
+                    c.author(r.createdBy),
+                  ].any((text) => query.hasMatch(text.toLowerCase())),
         )
         .toList();
     return Column(
@@ -992,11 +1099,22 @@ class _AppShellState extends State<AppShell> {
       children: [
         TextField(
           controller: _search,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             fillColor: Colors.white,
             contentPadding: labellessFieldPadding,
-            hintText: '주차 위치 또는 메모 검색',
-            prefixIcon: Icon(Icons.search_rounded, color: Palette.muted),
+            hintText: '주차 위치 검색',
+            prefixIcon: const Icon(Icons.search_rounded, color: Palette.muted),
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '검색어 지우기',
+                    onPressed: () => setState(_search.clear),
+                    icon: const Icon(
+                      Icons.cancel_rounded,
+                      size: 22,
+                      color: Palette.muted,
+                    ),
+                  ),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -1005,9 +1123,11 @@ class _AppShellState extends State<AppShell> {
           Surface(
             child: EmptyState(
               icon: Icons.history_rounded,
-              title: _search.text.isEmpty ? '아직 기록이 없어요' : '검색한 기록이 없어요',
+              title: _search.text.isEmpty ? '아직 주차 이력이 없어요' : '검색한 기록이 없어요',
               description: _search.text.isEmpty
                   ? '주차 위치를 기록하면 이곳에 차례로 쌓여요.'
+                  : !c.isDemo && c.records.length >= recordHistoryLimit
+                  ? '최근 $recordHistoryLimit건에서 찾지 못했어요.'
                   : '위치에 적힌 다른 글자로 검색해 보세요.',
             ),
           )
@@ -1016,6 +1136,46 @@ class _AppShellState extends State<AppShell> {
       ],
     );
   }
+}
+
+/// How a place is spaced, dotted or hyphenated never decides whether it is
+/// found, but numbers stay whole: 24 is neither B2 4 nor the end of 124.
+/// Null when nothing but separators was typed.
+RegExp? _searchPattern(String typed) {
+  const separator = r'[\s·\-‐–—]';
+  final pattern = StringBuffer();
+  var gap = false;
+  bool? afterDigit;
+  for (final char in typed.toLowerCase().characters) {
+    if (RegExp(separator).hasMatch(char)) {
+      gap = true;
+      continue;
+    }
+    final digit = RegExp(r'^\d').hasMatch(char);
+    if (afterDigit == null) {
+      if (digit) pattern.write(r'(?<!\d)');
+    } else if (!(digit && afterDigit)) {
+      pattern.write('$separator*');
+    } else if (gap) {
+      pattern.write('$separator+');
+    }
+    pattern.write(RegExp.escape(char));
+    afterDigit = digit;
+    gap = false;
+  }
+  return afterDigit == null ? null : RegExp(pattern.toString());
+}
+
+/// Every way the place of [r] is usually written. The parts stay in one string
+/// each, so C24 and B2 C구역 are found as well as B2 alone.
+List<String> _placeNames(ParkingRecord r) {
+  if (r.locationLabel.isNotEmpty) return [r.locationLabel];
+  final zone = zoneLabel(r.zone);
+  return [
+    for (final floor in {r.floor, floorDescription(r.floor) ?? r.floor})
+      for (final name in {zone, zone.substring(0, zone.length - 2)})
+        '$floor $name ${r.spot.isEmpty ? '' : spotLabel(r.spot)}',
+  ];
 }
 
 /// A written location at the largest size that fits, as on a painted sign.
