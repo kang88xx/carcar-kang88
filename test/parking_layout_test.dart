@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:carcar/app/theme.dart';
 import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/models.dart';
@@ -200,7 +202,7 @@ void main() {
     expect(labels(calls, 'startFinding'), ['103동 정문 옆']);
   });
 
-  testWidgets('photos retain unfamiliar markings for review before saving', (
+  testWidgets('a retake replaces the first read and keeps it one tap away', (
     tester,
   ) async {
     final controller = await openForm(tester, structured: false);
@@ -220,7 +222,20 @@ void main() {
     sign = '정문 옆';
     await tester.tap(find.text('표지판 촬영'));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(label).controller!.text, '103동 P-27 정문 옆');
+    // The second photo is a retake: its read replaces the first one, which
+    // stays within reach as chips.
+    expect(tester.widget<TextField>(label).controller!.text, '정문 옆');
+    for (final line in ['103동', 'P-27']) {
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, line))
+            .selected,
+        isFalse,
+      );
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, '103동'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, '정문 옆 103동');
     expect(controller.latest?.id, original);
     expect(labels(calls, 'updateSnapshot'), isEmpty);
     expect(labels(calls, 'startFinding'), isEmpty);
@@ -277,6 +292,7 @@ void main() {
               at('출구 EXIT', 0.05, 0.03),
               at('B2', 0.36, 0.12),
               at('C24', 0.5, 0.1),
+              at('D07', 0.8, 0.04),
               at('관리사무소 02-123-4567', 0.9, 0.02),
             ]
           : null,
@@ -291,19 +307,23 @@ void main() {
     expect(location(), 'B2 C24');
     expect(chosen('B2'), isTrue);
     expect(chosen('C24'), isTrue);
-    expect(chosen('출구 EXIT'), isFalse);
+    // Another pillar in the frame is one tap away; the exit sign and the
+    // phone number are not places and are not offered beside a found sign.
+    expect(chosen('D07'), isFalse);
+    expect(find.widgetWithText(ChoiceChip, '출구 EXIT'), findsNothing);
+    expect(find.textContaining('4567'), findsNothing);
     expect(find.text('사진에서 읽은 글자'), findsNothing);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'C24'));
     await tester.pumpAndSettle();
     expect(location(), 'B2');
     expect(chosen('C24'), isFalse);
-    await tester.tap(find.widgetWithText(ChoiceChip, '출구 EXIT'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'D07'));
     await tester.pumpAndSettle();
-    expect(location(), 'B2 출구 EXIT');
+    expect(location(), 'B2 D07');
     await tester.enterText(label, 'B2');
     await tester.pumpAndSettle();
-    expect(chosen('출구 EXIT'), isFalse);
+    expect(chosen('D07'), isFalse);
 
     await tester.tap(find.text('체험 기록 저장'));
     await tester.pumpAndSettle();
@@ -311,11 +331,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a retake keeps the first guess removable and adds no repeat', (
+  testWidgets('a retake keeps the first guess addable and adds no repeat', (
     tester,
   ) async {
     await openForm(tester, structured: false);
-    var sign = '소화전 앞';
+    var sign = '관리동 앞';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
     recordDisplayCalls(recognize: () => sign);
@@ -326,14 +346,18 @@ void main() {
         .selected;
     await tester.tap(find.text('표지판 촬영'));
     await tester.pumpAndSettle();
-    expect(location(), '소화전 앞');
+    expect(location(), '관리동 앞');
     expect(find.byType(ChoiceChip), findsNothing);
 
     sign = 'B2\nC24';
     await tester.tap(find.text('표지판 촬영'));
     await tester.pumpAndSettle();
-    expect(location(), '소화전 앞 B2 C24');
-    await tester.tap(find.widgetWithText(ChoiceChip, '소화전 앞'));
+    expect(location(), 'B2 C24');
+    expect(chosen('관리동 앞'), isFalse);
+    await tester.tap(find.widgetWithText(ChoiceChip, '관리동 앞'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24 관리동 앞');
+    await tester.tap(find.widgetWithText(ChoiceChip, '관리동 앞'));
     await tester.pumpAndSettle();
     expect(location(), 'B2 C24');
 
@@ -342,6 +366,205 @@ void main() {
     expect(location(), 'B2 C24');
     expect(chosen('B2'), isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the photo is shown beside what was read from it', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    // The smallest PNG there is, standing in for the picture of a pillar.
+    final file = File('${Directory.systemTemp.path}/carcar-test-sign.png');
+    await tester.runAsync(
+      () => file.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk'
+          'YPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        ),
+      ),
+    );
+    addTearDown(() => file.existsSync() ? file.deleteSync() : null);
+    var path = file.path;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => path);
+    recordDisplayCalls(recognize: () => 'B2\nC24');
+    final preview = find.bySemanticsLabel('촬영한 사진 크게 보기');
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    // The read location never waits for the picture.
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, '주차 위치'))
+          .controller!
+          .text,
+      'B2 C24',
+    );
+    // Reading a file takes several steps outside the fake clock.
+    for (var round = 0; round < 40 && preview.evaluate().isEmpty; round++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(preview, findsOneWidget);
+    expect(find.textContaining('사진에서 읽은 위치예요'), findsOneWidget);
+    expect(tester.getSize(preview).shortestSide, greaterThanOrEqualTo(48));
+
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('사진 닫기'), findsOneWidget);
+    await tester.tap(find.byTooltip('사진 닫기'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('사진 닫기'), findsNothing);
+    expect(find.text('어디에 주차했나요?'), findsOneWidget);
+
+    // A picture that cannot be read leaves the plain notice, not a stale one.
+    path = '/local/missing.jpg';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(preview, findsNothing);
+    expect(find.textContaining('사진에서 읽은 위치예요'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a floor sign and a bay sign from two photos add up', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    var sign = 'B2';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2');
+    sign = 'C24';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24');
+    // A third photo of another bay is a retake of the whole place.
+    sign = 'B3\nD07';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B3 D07');
+
+    // The bay first and the floor second read the same way round.
+    await tester.tap(find.byTooltip('위치 지우기'));
+    await tester.pumpAndSettle();
+    sign = 'C24';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'C24');
+    sign = 'B2';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 C24');
+  });
+
+  testWidgets('chips taken from a photo go with a retake', (tester) async {
+    await openForm(tester, structured: false);
+    var sign = 'B2\nC24';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    sign = 'B3\nD07';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B3 D07');
+    // A line of the first photo is brought back, then a third photo is taken.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'C24'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B3 D07 C24');
+    sign = 'B1\nE10';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B1 E10');
+
+    // Words typed where a photo line was are typed words.
+    await tester.enterText(label, 'B1 기둥 뒤');
+    await tester.pumpAndSettle();
+    // B1 is still the photo's floor, so a bay sign adds to it ...
+    sign = 'A11';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B1 기둥 뒤 A11');
+    // ... and a whole new place replaces both, leaving the typed words.
+    sign = 'B2\nC24';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), '기둥 뒤 B2 C24');
+  });
+
+  testWidgets('a building first and a floor second add up floor first', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    var sign = '103동';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    sign = 'B2';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B2 103동');
+    // A read with two floors in it is a place of its own, not a bay to add.
+    await tester.tap(find.byTooltip('위치 지우기'));
+    await tester.pumpAndSettle();
+    sign = 'B2';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    sign = 'B3\nF13';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), 'B3 F13');
+  });
+
+  testWidgets('typed words survive every photo', (tester) async {
+    await openForm(tester, structured: false);
+    var sign = 'B2';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => sign);
+    final label = find.widgetWithText(TextField, '주차 위치');
+    String location() => tester.widget<TextField>(label).controller!.text;
+    await tester.enterText(label, '정문 옆');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), '정문 옆 B2');
+    sign = 'B3';
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(location(), '정문 옆 B3');
+  });
+
+  testWidgets('a photo of notices and a number plate fills nothing in', (
+    tester,
+  ) async {
+    await openForm(tester, structured: false);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pickerChannel, (_) async => '/local/a.jpg');
+    recordDisplayCalls(recognize: () => '전기차 충전구역\n123가 4567');
+    final label = find.widgetWithText(TextField, '주차 위치');
+    await tester.tap(find.text('표지판 촬영'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, isEmpty);
+    expect(find.textContaining('위치 표지판을 찾지 못했어요'), findsOneWidget);
+    // The notice can still be taken on purpose; the plate is never offered.
+    expect(find.widgetWithText(ChoiceChip, '전기차 충전구역'), findsOneWidget);
+    expect(find.textContaining('4567'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '전기차 충전구역'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(label).controller!.text, '전기차 충전구역');
   });
 
   testWidgets('a line inside a longer line is not shown as chosen', (

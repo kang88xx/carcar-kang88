@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_controller.dart';
+import '../core/models.dart';
 import '../core/repository.dart';
 import '../shared/components.dart';
 
@@ -44,7 +45,7 @@ class _VehicleRegistrationDialogState extends State<VehicleRegistrationDialog> {
       // The server checks the plate format and uniqueness while registering.
       await widget.controller.createVehicle(
         '우리 아파트',
-        _fields[0].text,
+        tidyPlate(_fields[0].text),
         _fields[1].text,
         _fields[2].text,
       );
@@ -115,8 +116,11 @@ class _VehicleRegistrationDialogState extends State<VehicleRegistrationDialog> {
                     errorText: i == 0 ? _plateError : null,
                     errorMaxLines: 3,
                   ),
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? missing[i] : null,
+                  validator: (value) => i == 0
+                      ? plateProblem(value ?? '')
+                      : value == null || value.trim().isEmpty
+                      ? missing[i]
+                      : null,
                 ),
                 const SizedBox(height: 12),
               ],

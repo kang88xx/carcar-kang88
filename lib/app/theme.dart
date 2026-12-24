@@ -42,6 +42,67 @@ const _chip = RoundedRectangleBorder(
 );
 const _font = 'NotoSansKR';
 
+/// A filled, rounded field. Its label floats inside the fill: with no outline
+/// there is no line for a label to sit on, and one drawn across the edge of
+/// the fill reads as a rendering fault.
+class _FilledFieldBorder extends OutlineInputBorder {
+  const _FilledFieldBorder({super.borderSide, super.borderRadius});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  _FilledFieldBorder copyWith({
+    BorderSide? borderSide,
+    BorderRadius? borderRadius,
+    double? gapPadding,
+  }) => _FilledFieldBorder(
+    borderSide: borderSide ?? this.borderSide,
+    borderRadius: borderRadius ?? this.borderRadius,
+  );
+
+  @override
+  _FilledFieldBorder scale(double t) => _FilledFieldBorder(
+    borderSide: borderSide.scale(t),
+    borderRadius: borderRadius * t,
+  );
+
+  // The focus animation moves between two of these. Left to the outline
+  // border it would pass through a border that opens a gap for the label.
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => a is OutlineInputBorder
+      ? _FilledFieldBorder(
+          borderSide: BorderSide.lerp(a.borderSide, borderSide, t),
+          borderRadius: BorderRadius.lerp(a.borderRadius, borderRadius, t)!,
+        )
+      : super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) => b is OutlineInputBorder
+      ? _FilledFieldBorder(
+          borderSide: BorderSide.lerp(borderSide, b.borderSide, t),
+          borderRadius: BorderRadius.lerp(borderRadius, b.borderRadius, t)!,
+        )
+      : super.lerpTo(b, t);
+
+  /// Always the whole outline: the label is inside the field.
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    double? gapStart,
+    double gapExtent = 0.0,
+    double gapPercentage = 0.0,
+    TextDirection? textDirection,
+  }) => super.paint(canvas, rect, textDirection: textDirection);
+}
+
+/// Padding of a field that has no label, so it stands as tall as one with.
+const labellessFieldPadding = EdgeInsets.symmetric(
+  horizontal: 18,
+  vertical: 17,
+);
+
 ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: Palette.accent,
@@ -52,8 +113,8 @@ ThemeData buildTheme() {
     onSurface: Palette.ink,
     outline: Palette.line,
   );
-  OutlineInputBorder field([Color? color, double width = 1]) =>
-      OutlineInputBorder(
+  _FilledFieldBorder field([Color? color, double width = 1]) =>
+      _FilledFieldBorder(
         borderRadius: BorderRadius.circular(16),
         borderSide: color == null
             ? BorderSide.none
@@ -153,10 +214,10 @@ ThemeData buildTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Palette.canvas,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
+      contentPadding: const EdgeInsets.fromLTRB(18, 9, 18, 11),
       hintStyle: const TextStyle(color: Palette.muted),
       labelStyle: const TextStyle(color: Palette.muted),
-      floatingLabelStyle: const TextStyle(color: Palette.ink),
+      floatingLabelStyle: const TextStyle(color: Palette.muted),
       border: field(),
       enabledBorder: field(),
       disabledBorder: field(),

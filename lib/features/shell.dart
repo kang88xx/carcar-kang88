@@ -994,6 +994,7 @@ class _AppShellState extends State<AppShell> {
           controller: _search,
           decoration: const InputDecoration(
             fillColor: Colors.white,
+            contentPadding: labellessFieldPadding,
             hintText: '주차 위치 또는 메모 검색',
             prefixIcon: Icon(Icons.search_rounded, color: Palette.muted),
           ),

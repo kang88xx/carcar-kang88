@@ -387,12 +387,85 @@ class OcrLine {
 /// garage and never where the car is.
 final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
 
+// The syllables a Korean number plate can carry between its digits.
+const _plateSyllables = '가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자허하호배';
+
+/// A car's number plate: the cars parked around the pillar are in the photo
+/// as often as the pillar is.
+final _plate = RegExp(
+  '(?<![0-9])[0-9]{2,3} ?[$_plateSyllables] ?[0-9]{4}(?![0-9])',
+);
+
+/// A plate read as two lines (서울 52 above 가 1234, or 12가 above 3456),
+/// once the two are written as one.
+final _splitPlate = RegExp(
+  '^(?:[가-힣]{2})?[0-9]{2,3}[$_plateSyllables][0-9]{4}\$',
+);
+
+/// A phone number written without hyphens: an area or mobile code, or a
+/// 15xx, 16xx or 18xx service number.
+final _phone = RegExp(
+  r'(?<!\d)(?:0\d{1,2}[ -]?\d{3,4}|1[568]\d{2})[ -]?\d{4}(?!\d)',
+);
+
+/// Words that place the car beside something, and what is left of a notice
+/// when it does name a place: a bay code, a building or a row.
+final _beside = RegExp('옆|앞|뒤|근처|맞은편|건너편|방향|쪽');
+final _placeLeft = RegExp(
+  r'[A-Z]-?\d|\d-?[A-Z](?![A-Z])|\d{1,4} ?(?:동|호|층|번|열|라인)',
+);
+
+/// A date or a clock, as stamped on a photo or printed on a notice.
+final _stamp = RegExp(r'\d{4} ?[./-] ?\d{1,2} ?[./-] ?\d{1,2}|\d{1,2}:\d{2}');
+
+/// Wording of garage notices. A line that is nothing but these says what the
+/// place is for, not where the car is. Longer phrases come first so 소방차 is
+/// not left as 차.
+const _noticeWords = [
+  '장애인전용주차구역', '무인정산기', '국가유공자', '들어오는곳', '엘리베이터', '주차장내',
+  '나가는곳', '일방통행', '진입금지', '주차금지', '정차금지', '출입금지', '관계자외', '관리사무소',
+  '제한높이', '높이제한', '통과높이', '제한속도', '경차전용', '여성우선', '여성전용', '가족배려',
+  '친환경차', '급속충전', '충전구역', '전용구역', '주차구역', '방화셔터', '셔틀버스', '사전정산',
+  '분리수거', '비상구', '비상벨', '승강기', '계단실', '화장실', '장애인', '임산부', '전기차',
+  '충전소', '소화전', '소화기', '소방차', '방화문', '촬영중', '녹화중', '월주차', '하역장',
+  '재활용', '관리실', '과태료', '미끄럼', '출구', '입구', '비상', '계단', '경차', '여성',
+  '충전', '소방', '금지', '정지', '서행', '촬영', '녹화', '금연', '정산', '전용', '우선',
+  '문의', '견인', '요금', '무료', '주의', '위험', '경고', '안전', '만차', '이내', '이하',
+  // Latin words only count on their own, not inside another word.
+  'ENTRANCE', 'ELEVATOR', 'COMPACT', 'WAY OUT', 'EXIT', 'ELEV', 'SLOW', 'STOP',
+  'CCTV', 'TEL', 'OUT', 'EV',
+];
+
+final _noticeWording = RegExp(
+  [
+    // A speed, a duration or a clearance goes with its number.
+    r'\d+ ?KM(?: ?/ ?H)?(?![A-Z])',
+    r'KM ?/ ?H',
+    r'\d+ ?(?:시간|분)',
+    for (final word in _noticeWords)
+      RegExp('[A-Z]').hasMatch(word)
+          ? '(?<![A-Z])${word.replaceAll(' ', ' ?')}(?![A-Z])'
+          // A space inside a longer phrase is how a sign is often set
+          // (경차 전용 구역). Two letters stay together, or 후문 의자 would
+          // hold 문의.
+          : word.length > 2
+          ? word.split('').join(' ?')
+          : word,
+  ].join('|'),
+);
+
+/// What a parking garage paints on every wall, which is not a place in it.
+const _bareNotices = {'P', '주차', '주차장', 'PARKING'};
+
 /// Chooses what goes in the location field from everything a photo contains.
 /// A pillar sign is usually the largest text near the middle of the frame. A
 /// line written like parking notation, or like this car's earlier locations,
-/// wins over an unfamiliar one up to twice its size.
-/// [picked] is in reading order; [ranked] is every line, likeliest first.
-({List<String> picked, List<String> ranked}) readSign(
+/// wins over an unfamiliar one up to twice its size. Number plates, phone
+/// numbers, measurements and time stamps are never offered; notices (출구,
+/// 경차전용, 전기차 충전구역) are offered last and never chosen.
+/// [picked] is in reading order; [ranked] is every offered line, likeliest
+/// first, and ends with the [notices].
+({List<String> picked, List<String> ranked, List<String> notices}) readSign(
   List<OcrLine> lines, {
   List<String> floors = defaultFloors,
   List<String> zones = defaultZones,
@@ -422,49 +495,17 @@ final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
   // Wording counts from its second record, so one saved mistake does not
   // repeat itself on the next photo.
   bool known(String key) => (seen[key] ?? 0) > 1;
-  // Phone numbers and height limits read like codes but are never the sign.
-  final notice = noticeLine;
-  bool familiar(String text) =>
-      !notice.hasMatch(text) &&
-      (parseParkingText(text, floors: floors, zones: zones).found ||
-          _normalizeParkingText(text)
-              .split(gap)
-              .any(
-                (token) =>
-                    known(token) ||
-                    digit.hasMatch(token) && known(shape(token)),
-              ));
+  bool taught(String normalized) => normalized
+      .split(gap)
+      .any(
+        (token) => known(token) || digit.hasMatch(token) && known(shape(token)),
+      );
+  final bareNumber = RegExp(r'^\d+$');
+  bool notation(String text) =>
+      parseParkingText(text, floors: floors, zones: zones).found;
 
-  // A line too long to save cannot be the sign.
-  final signs = lines
-      .where(
-        (line) =>
-            line.text.isNotEmpty &&
-            line.text.runes.length <= maxLocationLabelLength,
-      )
-      .toList();
-  if (signs.isEmpty) return (picked: const [], ranked: const []);
-  final tallest = signs.map((line) => line.height).reduce(max);
-  double middle(OcrLine line) {
-    final dx = line.left + line.width / 2 - 0.5;
-    final dy = line.top + line.height / 2 - 0.5;
-    return (1 - sqrt(dx * dx + dy * dy) / sqrt(0.5)).clamp(0.0, 1.0);
-  }
-
-  final scores = [
-    for (final line in signs)
-      (tallest > 0 ? line.height / tallest : 1.0) *
-          (0.6 + 0.4 * middle(line)) *
-          (familiar(line.text) ? 2 : 1),
-  ];
-  final order = List.generate(signs.length, (index) => index)
-    ..sort((a, b) {
-      final byScore = scores[b].compareTo(scores[a]);
-      return byScore != 0 ? byScore : a.compareTo(b);
-    });
-
-  // A sign often spans two lines, such as B2 above C24: keep lines of a
-  // similar size that sit beside the best one.
+  // Whatever can be saved and can be a place at all.
+  final readable = RegExp('[A-Z0-9가-힣]');
   bool beside(OcrLine a, OcrLine b) {
     final unit = min(a.height, b.height);
     return max(a.left, b.left) - min(a.left + a.width, b.left + b.width) <=
@@ -473,18 +514,113 @@ final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
             unit * 1.5;
   }
 
-  final best = signs[order.first];
+  // The two halves of a plate, wherever its syllable was read.
+  final plateHalves = <OcrLine>{};
+  for (final upper in lines) {
+    for (final lower in lines) {
+      if (!identical(upper, lower) &&
+          upper.top <= lower.top &&
+          beside(upper, lower) &&
+          _splitPlate.hasMatch(
+            _normalizeParkingText(
+              '${upper.text}${lower.text}',
+            ).replaceAll(gap, ''),
+          )) {
+        plateHalves
+          ..add(upper)
+          ..add(lower);
+      }
+    }
+  }
+  final offered = <OcrLine>[];
+  for (final line in lines) {
+    final text = _normalizeParkingText(line.text);
+    if (line.text.isEmpty ||
+        // A line too long to save cannot be the sign.
+        line.text.runes.length > maxLocationLabelLength ||
+        !readable.hasMatch(text) ||
+        noticeLine.hasMatch(text) ||
+        _stamp.hasMatch(text) ||
+        _phone.hasMatch(text) ||
+        _plate.hasMatch(text) ||
+        plateHalves.contains(line)) {
+      continue;
+    }
+    offered.add(line);
+  }
+  if (offered.isEmpty) {
+    return (picked: const [], ranked: const [], notices: const []);
+  }
+
+  // Each line is a sign, or a notice once its notice wording is taken away
+  // and nothing written like a place is left.
+  final familiar = <bool>[], notice = <bool>[];
+  for (final line in offered) {
+    final text = _normalizeParkingText(line.text);
+    final rest = text.replaceAll(_noticeWording, ' ').trim();
+    final worded = rest != text.trim();
+    final bare =
+        _bareNotices.contains(text.replaceAll(gap, '')) &&
+        !zones.any((zone) => zone.toUpperCase() == text.trim());
+    // 소화전 옆 C24 and 101동 입구 are places; 소화전 옆 is not.
+    final left = rest.replaceAll(_beside, ' ');
+    final place = notation(left) || _placeLeft.hasMatch(left);
+    // A bare number this family saved does not vouch for a notice: 24 in
+    // B2 24 says nothing about CCTV 24.
+    final isTaught = worded
+        ? text
+              .split(gap)
+              .any((token) => !bareNumber.hasMatch(token) && known(token))
+        : taught(text);
+    final isNotice = !isTaught && (bare || worded && !place);
+    notice.add(isNotice);
+    familiar.add(!isNotice && (isTaught || (worded ? place : notation(text))));
+  }
+
+  final tallest = offered.map((line) => line.height).reduce(max);
+  double middle(OcrLine line) {
+    final dx = line.left + line.width / 2 - 0.5;
+    final dy = line.top + line.height / 2 - 0.5;
+    return (1 - sqrt(dx * dx + dy * dy) / sqrt(0.5)).clamp(0.0, 1.0);
+  }
+
+  final scores = [
+    for (final (index, line) in offered.indexed)
+      (tallest > 0 ? line.height / tallest : 1.0) *
+          (0.6 + 0.4 * middle(line)) *
+          (familiar[index] ? 2 : 1),
+  ];
+  final order = List.generate(offered.length, (index) => index)
+    ..sort((a, b) {
+      // Every sign comes before any notice, however large the notice.
+      if (notice[a] != notice[b]) return notice[a] ? 1 : -1;
+      final byScore = scores[b].compareTo(scores[a]);
+      return byScore != 0 ? byScore : a.compareTo(b);
+    });
+  final ranked = {for (final index in order) offered[index].text}.toList();
+  final notices = {
+    for (final index in order)
+      if (notice[index]) offered[index].text,
+  }.toList();
+  if (notice[order.first]) {
+    return (picked: const [], ranked: ranked, notices: notices);
+  }
+
+  // A sign often spans two lines, such as B2 above C24: keep lines of a
+  // similar size that sit beside the best one.
+  final best = offered[order.first];
   final picked = [order.first];
   var length = best.text.runes.length;
   for (var grew = true; grew && picked.length < 3;) {
     grew = false;
     for (final index in order) {
-      final line = signs[index];
-      if (picked.any((chosen) => signs[chosen].text == line.text) ||
+      final line = offered[index];
+      if (notice[index] ||
+          picked.any((chosen) => offered[chosen].text == line.text) ||
           line.height < best.height * 0.5 ||
           line.height * 0.5 > best.height ||
           length + 1 + line.text.runes.length > maxLocationLabelLength ||
-          !picked.any((chosen) => beside(signs[chosen], line))) {
+          !picked.any((chosen) => beside(offered[chosen], line))) {
         continue;
       }
       picked.add(index);
@@ -494,7 +630,7 @@ final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
     }
   }
   picked.sort((a, b) {
-    final first = signs[a], second = signs[b];
+    final first = offered[a], second = offered[b];
     final sameRow =
         min(first.top + first.height, second.top + second.height) -
             max(first.top, second.top) >
@@ -505,9 +641,37 @@ final noticeLine = RegExp(r'\d\.\d|\d{3,4}-\d{4}');
     return byPlace != 0 ? byPlace : a.compareTo(b);
   });
   return (
-    picked: {for (final index in picked) signs[index].text}.toList(),
-    ranked: {for (final index in order) signs[index].text}.toList(),
+    picked: {for (final index in picked) offered[index].text}.toList(),
+    ranked: ranked,
+    notices: notices,
   );
+}
+
+/// What is wrong with a typed number plate, in words for the field, or null.
+/// The same rule the server applies after it drops spaces and hyphens, so a
+/// slip is caught while typing instead of after a round trip.
+String? plateProblem(String typed) {
+  final plate = _normalizeParkingText(typed).replaceAll(RegExp(r'[\s-]+'), '');
+  if (plate.isEmpty) return '차량 번호를 입력해 주세요.';
+  if (!RegExp(r'^[0-9A-Z가-힣]+$').hasMatch(plate)) {
+    return '숫자와 글자만 입력해 주세요. 예: 123가 4567';
+  }
+  if (plate.runes.length < 2 || plate.runes.length > 20) {
+    return '차량 번호는 2~20자로 입력해 주세요.';
+  }
+  return null;
+}
+
+/// A typed plate as it is printed on the car: 123가4567 reads 123가 4567.
+/// Any other wording is kept, without stray spaces.
+String tidyPlate(String typed) {
+  final plate = typed.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final standard = RegExp(
+    '^([0-9]{2,3}) ?([$_plateSyllables])[ -]?([0-9]{4})\$',
+  ).firstMatch(_normalizeParkingText(plate));
+  return standard == null
+      ? plate
+      : '${standard[1]}${standard[2]} ${standard[3]}';
 }
 
 /// Same rule as the native widgets: a value that already ends in its unit

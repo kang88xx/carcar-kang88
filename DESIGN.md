@@ -114,3 +114,23 @@ The user asked for QA, a real-use analysis and a redesign with free choice of co
 **Native.** The iOS widget and Live Activity and the Android widget use the same navy (#142D50), pale blue (#DCE6FB) and #C3CEE2; the launch canvas is #F5F3EC. Layouts, sizes and behaviour are unchanged.
 
 Verification: `test/design_capture_test.dart` renders every screen with the bundled fonts and real shadows (`--dart-define=CAPTURE_DESIGN=true --dart-define=CAPTURE_DIR=…`); it is Flutter rendering under iOS layout settings, not an iOS runtime test. Captures of this pass are in `docs/qa/redesign-2026-12-23/`. Physical-device checks of the camera path, the widget and the Live Activity colours remain open, and App Store screenshots still show the previous design.
+
+## 표지판 판별과 입력 다듬기 · 2026-12-24
+
+The user reported that the design and the sign reading felt unstable in real use. Twenty garage scenes written out as OCR lines (`test/models_test.dart`, "garage clutter is not the location") showed the old picker choosing a number plate, 전기차 충전구역, a parking symbol's P, an exit sign or a speed limit in half of them. Where this section differs from 2026-12-23, this section wins.
+
+**What a photo can offer.** Number plates (also the two-line kind), phone numbers, measurements, dates and clock times, and lines with no letter or digit are never offered. Garage notices (출구, 경차전용, 장애인 전용 주차구역, CCTV 촬영중, a bare P or 주차장 …) rank after every sign however large they are, are never filled in on their own, and are left out of the chips when a sign was found. When a photo holds only notices the field stays empty, the notice reads 위치 표지판을 찾지 못했어요, and the lines are offered as chips. A notice that still names a place keeps its whole wording and counts as a sign (소화전 옆 C24, 101동 입구, B2 출구 방향); 소화전 옆 alone does not. A notice word this family saved in two earlier records is a place again (동문 입구), but a saved bay number does not vouch for a notice (24 in B2 24 says nothing about CCTV 24 시간). A plate read as two lines is dropped only as a pair, so 103호 or 12가 on its own stays a place. Size, centrality and familiarity still order the signs.
+
+**A second photo is a retake.** Its read replaces what the previous photo wrote; typed words are never touched. The one exception is a floor on one sign and a bay on another (B2, then C24, in either order), which add up floor first. Lines of the earlier photo stay as chips, one tap from coming back. A chip taken from a photo belongs to the photo and goes with the next retake; words typed in place of a photo line are typed words and stay. By floor and zone, what the chosen lines leave open (often the floor, on its own sign in a corner of the frame) is filled from the other signs in the photo.
+
+**Checking the read.** The photo appears as a 64px thumbnail in the notice beside the read location and opens full screen with pinch zoom. It loads on its own: the read location never waits for it, and an older photo cannot replace a newer one.
+
+**Fields.** A label floats inside the filled field. The theme has no outline, so the Material outline label sat across the edge of the fill and read as a rendering fault. A field without a label (history search) uses `labellessFieldPadding` to keep the same height.
+
+**Number plate.** Registration checks the plate on the device with the server's rule (2–20 letters, digits or Hangul once spaces and hyphens are dropped) and names the slip under the field; a standard plate is sent as printed (123가4567 → 123가 4567). The server remains the judge of format and uniqueness.
+
+**Android build.** The project now builds with the pinned Flutter 3.47.9: Gradle 8.14.3, Android Gradle Plugin 8.11.1, Kotlin 2.2.20. Before, `flutter build apk` stopped at Flutter's minimum-version check.
+
+An independent review of this pass found eight defects in the first version of these rules (a unit number taken for half a plate, a bay beside a hydrant ranked as a notice, chip choices surviving a retake, among others); each has a regression test.
+
+Verification on this pass: Flutter tests, analyzer and format on Linux; design captures; a debug APK build. Not run: any iOS build or device, the Android app on a device or emulator, and the camera on either platform. The reading rules are checked against written OCR lines, not against photographs.

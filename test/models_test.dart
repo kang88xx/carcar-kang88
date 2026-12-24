@@ -64,7 +64,9 @@ void main() {
         at('관리사무소 02-123-4567', 0.9, 0.02),
       ]);
       expect(sign.picked, ['B2', 'C24']);
-      expect(sign.ranked, hasLength(5));
+      // The phone number is not offered at all.
+      expect(sign.ranked, hasLength(4));
+      expect(sign.ranked.last, '출구 EXIT');
       expect(sign.ranked.take(2), unorderedEquals(['B2', 'C24']));
     });
     // Measured from iOS Vision reading rendered garage photos.
@@ -112,9 +114,9 @@ void main() {
       expect(readSign(lines).picked.first, 'C24');
     });
     test('earlier locations teach an apartment its own wording', () {
-      final lines = [at('소화기', 0.3, 0.06), at('동문 3열', 0.7, 0.05)];
-      expect(readSign(lines).picked, ['소화기']);
-      expect(readSign(lines, history: ['동문 7열']).picked, ['소화기']);
+      final lines = [at('관리동', 0.3, 0.06), at('동문 3열', 0.7, 0.05)];
+      expect(readSign(lines).picked, ['관리동']);
+      expect(readSign(lines, history: ['동문 7열']).picked, ['관리동']);
       expect(readSign(lines, history: ['동문 7열', '동문 2열']).picked, ['동문 3열']);
     });
     test('old records holding a whole photo of text teach nothing', () {
@@ -178,11 +180,268 @@ void main() {
       expect(sign.ranked.first, 'B2');
       expect(sign.picked, ['정문 옆', 'B2']);
     });
+    // What stands around a pillar in a real garage. Every case failed, or
+    // offered the wrong line first, before notices and plates were told apart.
+    group('garage clutter is not the location', () {
+      OcrLine l(String text, double left, double top, double w, double h) =>
+          OcrLine(text, left: left, top: top, width: w, height: h);
+      final cases = <String, (List<OcrLine>, List<String>, List<String>)>{
+        'a number plate larger than the sign': (
+          [l('A-12', .4, .3, .2, .05), l('123가 4567', .3, .7, .4, .08)],
+          ['A-12'],
+          ['A-12'],
+        ),
+        'a number plate right under the sign': (
+          [
+            l('B2', .35, .3, .2, .1),
+            l('C24', .33, .42, .25, .09),
+            l('12가 3456', .3, .56, .3, .07),
+          ],
+          ['B2', 'C24'],
+          ['B2', 'C24'],
+        ),
+        'a plate filling the frame with a small sign in the corner': (
+          [l('123가4567', .3, .4, .4, .1), l('B2', .1, .1, .1, .04)],
+          ['B2'],
+          ['B2'],
+        ),
+        'a two-line commercial plate': (
+          [
+            l('서울 12 바', .35, .5, .3, .06),
+            l('3456', .33, .57, .34, .09),
+            l('D-07', .4, .2, .2, .05),
+          ],
+          ['D-07'],
+          ['D-07'],
+        ),
+        'an electric charging banner': (
+          [l('전기차 충전구역', .1, .15, .8, .1), l('B3 12', .4, .5, .2, .06)],
+          ['B3 12'],
+          ['B3 12', '전기차 충전구역'],
+        ),
+        'a disabled parking banner': (
+          [l('장애인 전용 주차구역', .1, .15, .8, .1), l('C-07', .4, .5, .2, .06)],
+          ['C-07'],
+          ['C-07', '장애인 전용 주차구역'],
+        ),
+        'the big P of a parking symbol': (
+          [
+            l('P', .4, .2, .2, .2),
+            l('B2', .3, .5, .15, .08),
+            l('C24', .5, .5, .2, .08),
+          ],
+          ['B2', 'C24'],
+          ['C24', 'B2', 'P'],
+        ),
+        'a speed limit': (
+          [l('제한속도 10km/h', .2, .2, .6, .08), l('D-15', .4, .5, .2, .05)],
+          ['D-15'],
+          ['D-15', '제한속도 10km/h'],
+        ),
+        'a slow sign with a distance': (
+          [l('주차장 내 서행 5km', .2, .2, .6, .08), l('D-15', .4, .5, .2, .05)],
+          ['D-15'],
+          ['D-15', '주차장 내 서행 5km'],
+        ),
+        'a women-priority banner': (
+          [l('여성우선주차장', .1, .2, .8, .09), l('가-12', .4, .55, .2, .05)],
+          ['가-12'],
+          ['가-12', '여성우선주차장'],
+        ),
+        'a compact-car bay and an exit': (
+          [
+            l('경차전용', .2, .25, .6, .12),
+            l('출구', .1, .05, .2, .08),
+            l('A 27', .4, .55, .2, .06),
+          ],
+          ['A 27'],
+          ['A 27', '경차전용', '출구'],
+        ),
+        'a large green exit sign': (
+          [
+            l('출구', .3, .3, .3, .15),
+            l('EXIT', .32, .47, .26, .08),
+            l('B1 A3', .1, .8, .2, .05),
+          ],
+          ['B1 A3'],
+          ['B1 A3', '출구', 'EXIT'],
+        ),
+        'an elevator hall': (
+          [
+            l('엘리베이터', .2, .2, .5, .08),
+            l('ELEVATOR', .25, .3, .4, .04),
+            l('B2-17', .4, .6, .2, .05),
+          ],
+          ['B2-17'],
+          ['B2-17', '엘리베이터', 'ELEVATOR'],
+        ),
+        'a camera notice': (
+          [l('CCTV 24시간 녹화중', .1, .1, .8, .07), l('3A', .45, .5, .1, .05)],
+          ['3A'],
+          ['3A', 'CCTV 24시간 녹화중'],
+        ),
+        'a fire lane': (
+          [
+            l('소방차 전용구역', .1, .2, .8, .1),
+            l('주차금지', .2, .35, .6, .1),
+            l('B1 D08', .4, .7, .2, .05),
+          ],
+          ['B1 D08'],
+          ['B1 D08', '주차금지', '소방차 전용구역'],
+        ),
+        'residents-only wording above the building and bay': (
+          [
+            l('입주민 전용', .2, .2, .6, .1),
+            l('방문차량 주차금지', .15, .32, .7, .06),
+            l('102동 B-31', .3, .6, .4, .05),
+          ],
+          ['102동 B-31'],
+          ['102동 B-31', '입주민 전용', '방문차량 주차금지'],
+        ),
+        'arrows read as punctuation': (
+          [
+            l('→', .1, .4, .1, .1),
+            l('B2', .35, .38, .2, .12),
+            l('>>', .7, .4, .1, .1),
+            l('C24', .33, .52, .25, .1),
+          ],
+          ['B2', 'C24'],
+          ['B2', 'C24'],
+        ),
+        'the time stamped on the photo': (
+          [l('2026.12.24 18:40', .6, .93, .35, .03), l('B4', .4, .4, .2, .1)],
+          ['B4'],
+          ['B4'],
+        ),
+        'a zone letter and its number read apart': (
+          [l('C', .3, .4, .08, .1), l('24', .45, .4, .15, .1)],
+          ['C', '24'],
+          ['C', '24'],
+        ),
+        'a mart floor beside its pillar code': (
+          [l('B2', .2, .4, .2, .15), l('F13', .5, .4, .3, .15)],
+          ['B2', 'F13'],
+          ['F13', 'B2'],
+        ),
+      };
+      cases.forEach((name, expected) {
+        test(name, () {
+          final sign = readSign(expected.$1);
+          expect(sign.picked, expected.$2);
+          expect(sign.ranked, expected.$3);
+        });
+      });
+      test('a unit or a zone number is not half a number plate', () {
+        for (final place in ['103호', '12가', '24나', '지하 12다']) {
+          expect(readSign([l(place, .3, .4, .4, .1)]).picked, [place]);
+        }
+        expect(
+          readSign([
+            l('103호', .3, .3, .3, .1),
+            l('B2', .3, .45, .2, .1),
+          ]).picked,
+          ['103호', 'B2'],
+        );
+        // The syllable can sit on either line of a two-line plate.
+        final split = readSign([
+          l('서울 52', .35, .5, .3, .06),
+          l('가 1234', .33, .57, .34, .09),
+          l('D-07', .4, .2, .2, .05),
+        ]);
+        expect(split.ranked, ['D-07']);
+      });
+      test('a place beside a hydrant or a stair is still a place', () {
+        for (final place in ['소화전 옆 C24', '계단 옆 A3', '101동 입구']) {
+          final sign = readSign([
+            l(place, .2, .3, .6, .08),
+            l('관리동', .3, .7, .3, .06),
+          ]);
+          expect(sign.picked, [place]);
+          expect(sign.notices, isEmpty);
+        }
+        expect(readSign([l('소화전 옆', .2, .3, .6, .08)]).picked, isEmpty);
+        // 문의 is not read across the words of 후문 의자.
+        expect(readSign([l('후문 의자 옆', .2, .3, .6, .08)]).picked, ['후문 의자 옆']);
+      });
+      test('phone numbers without hyphens are not offered', () {
+        for (final phone in ['1588 1234', '010 1234 5678', '01012345678']) {
+          final sign = readSign([
+            l(phone, .2, .3, .6, .1),
+            l('C 25', .4, .6, .2, .05),
+          ]);
+          expect(sign.ranked, ['C 25']);
+        }
+        // A building and a unit, or a long bay number, are not a phone.
+        expect(readSign([l('123동 4567', .3, .4, .4, .1)]).picked, [
+          '123동 4567',
+        ]);
+        expect(readSign([l('1234', .3, .4, .4, .1)]).picked, ['1234']);
+      });
+      test('a saved bay number does not vouch for a notice', () {
+        final lines = [
+          l('CCTV 24 시간', .1, .2, .8, .1),
+          l('C 25', .4, .6, .2, .05),
+        ];
+        expect(readSign(lines, history: ['B2 24', 'B1 24']).picked, ['C 25']);
+      });
+      test('nothing is chosen when the photo holds only notices', () {
+        final sign = readSign([
+          l('출구', .3, .3, .3, .15),
+          l('주차금지', .2, .5, .6, .1),
+        ]);
+        expect(sign.picked, isEmpty);
+        expect(sign.ranked, ['출구', '주차금지']);
+      });
+      test('a notice word this family writes is a place again', () {
+        final lines = [l('3번 출구', .3, .3, .4, .1), l('주차금지', .2, .6, .6, .1)];
+        expect(readSign(lines).picked, ['3번 출구']);
+        final gate = [l('동문 입구', .3, .3, .4, .1), l('관리동', .3, .6, .3, .08)];
+        expect(readSign(gate).picked, ['관리동']);
+        expect(readSign(gate, history: ['동문 입구', '동문 입구']).picked, ['동문 입구']);
+      });
+      test('P is a zone where the garage has one', () {
+        final lines = [l('P', .4, .3, .2, .2), l('12', .42, .55, .16, .12)];
+        expect(readSign(lines).picked, ['12']);
+        expect(readSign(lines, zones: ['P', 'Q']).picked, ['P', '12']);
+      });
+      test('a place with a notice word inside keeps its whole wording', () {
+        final sign = readSign([
+          l('B2 출구 방향', .2, .3, .6, .08),
+          l('소화전', .1, .8, .2, .06),
+        ]);
+        expect(sign.picked, ['B2 출구 방향']);
+      });
+    });
     test('native geometry and stray whitespace are normalised', () {
       final line = OcrLine.fromMap({'text': ' 103동\n P-27 ', 'height': 1});
       expect(line.text, '103동 P-27');
       expect(line.height, 1.0);
       expect(line.width, 0.0);
+    });
+  });
+  group('Number plate entry', () {
+    test('a plate is tidied the way it is printed on the car', () {
+      expect(tidyPlate('123가4567'), '123가 4567');
+      expect(tidyPlate('123가-4567'), '123가 4567');
+      expect(tidyPlate(' 12 가 3456 '), '12가 3456');
+      expect(tidyPlate('１２３가４５６７'), '123가 4567');
+      // Anything else is kept as typed, without stray spaces.
+      expect(tidyPlate('서울 12 가 3456'), '서울 12 가 3456');
+      expect(tidyPlate('  외교  001-001 '), '외교 001-001');
+      expect(tidyPlate('ABC 123'), 'ABC 123');
+    });
+    test('a slip is named before the server is asked', () {
+      expect(plateProblem(''), '차량 번호를 입력해 주세요.');
+      expect(plateProblem('  -  '), '차량 번호를 입력해 주세요.');
+      expect(plateProblem('123가 4567'), isNull);
+      expect(plateProblem('서울 12 가 3456'), isNull);
+      expect(plateProblem('abc-123'), isNull);
+      // A syllable still being composed, or punctuation.
+      expect(plateProblem('123ㄱ 4567'), contains('숫자와 글자만'));
+      expect(plateProblem('123가.4567'), contains('숫자와 글자만'));
+      expect(plateProblem('7'), contains('2~20자'));
+      expect(plateProblem('1' * 21), contains('2~20자'));
+      expect(plateProblem('1' * 20), isNull);
     });
   });
   group('Parking OCR suggestions', () {

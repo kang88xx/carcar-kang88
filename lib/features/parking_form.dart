@@ -43,6 +43,10 @@ class _ParkingFormState extends State<ParkingForm> {
   bool _busy = false, _scanning = false, _dirty = false;
   // The field holds a place picked from history, not something written here.
   bool _picked = false;
+  // The lines the photos put in the field, and the last photo itself.
+  List<String> _fromPhoto = [];
+  Uint8List? _photo;
+  int _shots = 0;
   late final String _vehicleId;
   @override
   void initState() {
@@ -95,29 +99,82 @@ class _ParkingFormState extends State<ParkingForm> {
         zones: vehicle.zones,
         history: widget.controller.records.map((r) => r.locationLabel),
       );
-      // The chosen lines lead so a wrong guess is one tap from the right one,
-      // and lines kept from an earlier photo can still be taken out.
-      _lines = {
-        ...sign.picked,
-        ..._held().keys,
-        // Phone numbers and height limits are not offered as a location.
-        ...sign.ranked.where((line) => !noticeLine.hasMatch(line)),
-      }.take(6).toList();
+      // Shown beside what was read, so it can be checked against the sign.
+      // It arrives on its own: reading the file never holds back the result.
+      final shot = ++_shots;
+      _photo = null;
+      photo.readAsBytes().then((bytes) {
+        if (mounted && shot == _shots) setState(() => _photo = bytes);
+      }, onError: (Object _) {});
       if (!_structured) {
         setState(() {
           _recognizedText = text;
           if (sign.picked.isEmpty) {
-            _ocrNotice = '글자를 읽지 못했어요. 다시 찍거나 위치를 입력해 주세요.';
+            _lines = {..._held().keys, ...sign.ranked}.take(6).toList();
+            _ocrNotice = sign.ranked.isEmpty
+                ? '글자를 읽지 못했어요. 다시 찍거나 위치를 입력해 주세요.'
+                : '위치 표지판을 찾지 못했어요. 아래에서 고르거나 직접 입력해 주세요.';
             return;
           }
-          // Floor and zone can be on separate signs.
           // A place picked from history gives way to the sign in the photo.
           if (_picked) _location.clear();
           _picked = false;
+          final before = parseParkingText(
+            _location.text,
+            floors: vehicle.floors,
+            zones: vehicle.zones,
+          );
+          final after = parseParkingText(
+            sign.picked.join(' '),
+            floors: vehicle.floors,
+            zones: vehicle.zones,
+          );
+          bool floorOnly(OcrSuggestion read) =>
+              read.floor != null && read.zone == null && read.spot == null;
+          // The floor can be on one sign and the bay on another: those two
+          // photos add up. Any other second photo is a retake of the first.
+          // Two floors in one read (B2 beside F13) leave the read as a whole
+          // without a floor, so each line is asked.
+          bool namesFloor(Iterable<String> lines) => lines.any(
+            (line) =>
+                parseParkingText(
+                  line,
+                  floors: vehicle.floors,
+                  zones: vehicle.zones,
+                ).floor !=
+                null,
+          );
+          final floorFirst =
+              _fromPhoto.isNotEmpty &&
+              floorOnly(before) &&
+              after.floor == null &&
+              !namesFloor(sign.picked);
+          final floorLast =
+              _fromPhoto.isNotEmpty &&
+              before.floor == null &&
+              !namesFloor(_fromPhoto) &&
+              floorOnly(after);
+          if (!floorFirst && !floorLast) {
+            _location.text = _without(_fromPhoto);
+            _fromPhoto = [];
+          }
+          final added = sign.picked.where((line) => !_hasLine(line)).toList();
+          final written = _location.text.trim();
           _location.text = [
-            _location.text.trim(),
-            ...sign.picked.where((line) => !_hasLine(line)),
-          ].where((part) => part.isNotEmpty).join(' ');
+            if (floorLast) ...added,
+            if (written.isNotEmpty) written,
+            if (!floorLast) ...added,
+          ].join(' ');
+          _fromPhoto = [..._fromPhoto, ...sign.picked];
+          // The chosen lines lead so a wrong guess is one tap from the right
+          // one; lines of an earlier photo stay within reach behind them.
+          // Notices were told apart from the sign, so they are left out.
+          _lines = {
+            ...sign.picked,
+            ..._held().keys,
+            ...sign.ranked.where((line) => !sign.notices.contains(line)),
+            ..._lines.where((line) => !sign.notices.contains(line)),
+          }.take(6).toList();
           _dirty = true;
           _ocrNotice = _lines.length > 1
               ? '사진에서 읽은 위치예요. 다르면 아래에서 골라 주세요.'
@@ -125,14 +182,28 @@ class _ParkingFormState extends State<ParkingForm> {
         });
         return;
       }
-      final suggestion = parseParkingText(
-        text,
+      // Notices and number plates would read as a second zone or floor.
+      final chosen = parseParkingText(
+        sign.picked.join('\n'),
         floors: vehicle.floors,
         zones: vehicle.zones,
       );
+      // The floor is often on its own sign in a corner of the frame: what
+      // the chosen lines leave open is filled from the other signs.
+      final others = parseParkingText(
+        sign.ranked.where((line) => !sign.notices.contains(line)).join('\n'),
+        floors: vehicle.floors,
+        zones: vehicle.zones,
+      );
+      final suggestion = OcrSuggestion(
+        floor: chosen.floor ?? others.floor,
+        zone: chosen.zone ?? others.zone,
+        spot: chosen.spot ?? others.spot,
+        rawText: text,
+      );
       setState(() {
         _directInput = true;
-        _recognizedText = suggestion.rawText.trim();
+        _recognizedText = text.trim();
         if (suggestion.found) {
           // Floor and zone can be on separate signs.
           if (suggestion.floor != null) _floor.text = suggestion.floor!;
@@ -322,8 +393,13 @@ class _ParkingFormState extends State<ParkingForm> {
               ],
             ),
             const SizedBox(height: 16),
-            if (_ocrNotice != null) StatusNotice(_ocrNotice!),
-            if (!_structured && _lines.length > 1)
+            if (_ocrNotice != null)
+              _photo == null
+                  ? StatusNotice(_ocrNotice!)
+                  : _PhotoNotice(_ocrNotice!, photo: _photo!),
+            if (!_structured &&
+                (_lines.length > 1 ||
+                    _lines.length == 1 && !held.containsKey(_lines.single)))
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -460,6 +536,16 @@ class _ParkingFormState extends State<ParkingForm> {
 
   bool _hasLine(String line) => _spaced.contains(' $line ');
 
+  /// The field without [lines], longest first as in [_held].
+  String _without(List<String> lines) {
+    var text = _spaced;
+    for (final line in [...lines]..sort((a, b) => b.length - a.length)) {
+      final at = text.indexOf(' $line ');
+      if (at >= 0) text = text.replaceRange(at, at + line.length + 1, '');
+    }
+    return text.trim();
+  }
+
   /// The offered lines the field holds and where. Longest first, so 구역
   /// inside "A 구역" is not counted as a line of its own.
   Map<String, int> _held() {
@@ -511,6 +597,8 @@ class _ParkingFormState extends State<ParkingForm> {
                 ? '$_spaced$line'
                 : _spaced.replaceRange(at, at + line.length + 1, ''))
             .trim();
+    // A line taken from a photo is the photo's, and goes with a retake.
+    if (at == null) _fromPhoto = [..._fromPhoto, line];
     _edited('');
   }
 
@@ -529,6 +617,8 @@ class _ParkingFormState extends State<ParkingForm> {
           ].any((c) => c.text.trim().isNotEmpty);
       _picked = false;
       _error = null;
+      // What was edited away is no longer the photo's to replace.
+      _fromPhoto = _fromPhoto.where(_hasLine).toList();
     });
   }
 
@@ -714,4 +804,128 @@ class _ParkingFormState extends State<ParkingForm> {
       },
     );
   }
+}
+
+/// What the photo was read as, beside the photo: the sign can be checked
+/// against it without going back to the camera.
+class _PhotoNotice extends StatelessWidget {
+  const _PhotoNotice(this.text, {required this.photo});
+  final String text;
+  final Uint8List photo;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.fromLTRB(10, 10, 16, 10),
+    decoration: BoxDecoration(
+      color: Palette.info,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        Semantics(
+          button: true,
+          label: '촬영한 사진 크게 보기',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => _PhotoViewer(photo),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  Image.memory(
+                    photo,
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                    cacheWidth: 256,
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: ColoredBox(
+                        color: Palette.highlight,
+                        child: Icon(Icons.photo_outlined, color: Palette.ink),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    margin: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: Palette.ink.withValues(alpha: .72),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Icon(
+                      Icons.zoom_in_rounded,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 13.5,
+              height: 1.55,
+              color: Palette.ink,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PhotoViewer extends StatelessWidget {
+  const _PhotoViewer(this.photo);
+  final Uint8List photo;
+
+  @override
+  Widget build(BuildContext context) => Dialog.fullscreen(
+    backgroundColor: Colors.black,
+    child: SafeArea(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              maxScale: 6,
+              child: Center(
+                child: Image.memory(
+                  photo,
+                  fit: BoxFit.contain,
+                  semanticLabel: '촬영한 표지판 사진',
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 12,
+            child: IconButton(
+              tooltip: '사진 닫기',
+              onPressed: () => Navigator.pop(context),
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: .16),
+                foregroundColor: Colors.white,
+                fixedSize: const Size(48, 48),
+              ),
+              icon: const Icon(Icons.close_rounded, size: 22),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

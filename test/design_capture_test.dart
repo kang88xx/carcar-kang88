@@ -65,6 +65,7 @@ void main() {
   );
   const nativeChannel = MethodChannel('carcar/native');
   const pickerChannel = MethodChannel('plugins.flutter.io/image_picker');
+  final photoPath = '${Directory.systemTemp.path}/carcar-design-sign.png';
 
   setUpAll(() async {
     if (!capture) return;
@@ -74,7 +75,61 @@ void main() {
     final icons = FontLoader('MaterialIcons')
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await Future.wait([text.load(), icons.load()]);
+    // A stand-in for the photo of a pillar, so the form shows its preview.
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 600, 800),
+      Paint()..color = const Color(0xFF5B5F66),
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(170, 0, 260, 800),
+      Paint()..color = const Color(0xFFB9BDC2),
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(170, 250, 260, 250),
+      Paint()..color = const Color(0xFF1F56C8),
+    );
+    final sign =
+        (ui.ParagraphBuilder(
+                ui.ParagraphStyle(
+                  textAlign: TextAlign.center,
+                  fontFamily: 'NotoSansKR',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 92,
+                  height: 1.15,
+                ),
+              )
+              ..pushStyle(ui.TextStyle(color: Colors.white))
+              ..addText('B2\nC24'))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: 260));
+    canvas.drawParagraph(sign, const Offset(170, 262));
+    final image = await recorder.endRecording().toImage(600, 800);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File(photoPath).writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
   });
+
+  /// Lets the photo's bytes and its decoding finish outside the fake clock.
+  /// Reading a file takes several steps, each resumed by a pump.
+  Future<void> photoShown(WidgetTester tester) async {
+    final shown = find.bySemanticsLabel('촬영한 사진 크게 보기');
+    for (var round = 0; round < 20; round++) {
+      await tester.pumpAndSettle();
+      if (round > 2 && shown.evaluate().isNotEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+    }
+    for (var round = 0; round < 3; round++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(shown, findsOneWidget);
+  }
 
   final boundaryKey = GlobalKey();
 
@@ -126,6 +181,8 @@ void main() {
           for (final (text, top, height) in const [
             ('B2', .34, .12),
             ('C24', .48, .11),
+            ('C25', .5, .05),
+            ('123가 4567', .7, .06),
             ('출구 EXIT', .08, .04),
             ('제한높이 2.3m', .16, .03),
             ('경차전용', .78, .035),
@@ -144,7 +201,7 @@ void main() {
     });
     messenger.setMockMethodCallHandler(
       pickerChannel,
-      (call) async => call.method == 'pickImage' ? '/tmp/sign.jpg' : null,
+      (call) async => call.method == 'pickImage' ? photoPath : null,
     );
     addTearDown(() {
       messenger.setMockMethodCallHandler(nativeChannel, null);
@@ -376,6 +433,7 @@ void main() {
     await tester.tap(find.text('주차 기록하기'));
     await save(tester, '09-form-empty');
     await tester.tap(find.text('표지판 촬영'));
+    await photoShown(tester);
     await save(tester, '10-form-photo');
     await tester.tap(find.text('층·구역으로 입력'));
     await save(tester, '11-form-structured');
@@ -388,6 +446,7 @@ void main() {
     await tester.tap(find.text('주차 기록하기'));
     await save(tester, '12-form-320-large');
     await tester.tap(find.text('표지판 촬영'));
+    await photoShown(tester);
     await save(tester, '13-form-photo-320-large');
   });
 

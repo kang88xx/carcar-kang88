@@ -138,7 +138,7 @@ void main() {
     await tester.enterText(field(2), '가족');
     await tap(tester, '차량 등록하기');
     expect(controller.created, [
-      ['우리 아파트', '123가4567', '우리 차', '가족'],
+      ['우리 아파트', '123가 4567', '우리 차', '가족'],
     ]);
     expect(result, isTrue);
     expect(find.byType(Dialog), findsNothing);
@@ -173,7 +173,7 @@ void main() {
     await tester.enterText(field(0), '123가4567');
     await tester.enterText(field(2), '아빠');
     await tap(tester, '차량 등록하기');
-    expect(controller.created.single, ['우리 아파트', '123가4567', '우리 차', '아빠']);
+    expect(controller.created.single, ['우리 아파트', '123가 4567', '우리 차', '아빠']);
   });
   testWidgets('empty fields are named in plain sentences and nothing is sent', (
     tester,
@@ -221,10 +221,22 @@ void main() {
       code: '22023',
     );
     await open(tester);
-    await tester.enterText(field(0), '!!');
+    // A plate the device accepts but the server does not.
+    await tester.enterText(field(0), '외교 001');
     await tester.enterText(field(2), '가족');
     await tap(tester, '차량 등록하기');
     expect(under(0, '차량 번호를 확인해 주세요. 예: 123가 4567'), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+  });
+  testWidgets('a mistyped plate is named without asking the server', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.enterText(field(0), '123ㄱ 4567');
+    await tester.enterText(field(2), '가족');
+    await tap(tester, '차량 등록하기');
+    expect(under(0, '숫자와 글자만 입력해 주세요. 예: 123가 4567'), findsOneWidget);
+    expect(controller.created, isEmpty);
     expect(find.byType(Dialog), findsOneWidget);
   });
   testWidgets('a connection failure is not blamed on the plate', (
@@ -331,7 +343,7 @@ void main() {
     await tester.enterText(field(2), '가족');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(controller.created.single, ['우리 아파트', '123가4567', '우리 차', '가족']);
+    expect(controller.created.single, ['우리 아파트', '123가 4567', '우리 차', '가족']);
   });
   testWidgets('length limits stay without visible character counters', (
     tester,
