@@ -1,3 +1,5 @@
+// Superseded by assets/launcher/generate.cjs (2026-12-25). This script still draws
+// the previous parking pillar: running it overwrites the current launcher icons.
 // Run from the repository root with: swift assets/launcher/generate.swift
 import CoreGraphics
 import CoreText

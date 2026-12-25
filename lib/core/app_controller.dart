@@ -459,11 +459,12 @@ class AppController extends ChangeNotifier {
     unawaited(syncFloorIcon());
   }
 
-  /// This device's choice, not the account's or the vehicle's.
+  /// This device's choice, not the account's or the vehicle's. It starts off:
+  /// iOS confirms every icon change with a system alert the app cannot hide,
+  /// and Google Play forbids changing home-screen icons without consent.
   static const floorIconPreferenceKey = 'carcar.floor_icon.enabled';
   bool get floorIconEnabled =>
-      !NativeBridge.floorIconIsOptIn ||
-      (preferences?.getBool(floorIconPreferenceKey) ?? false);
+      preferences?.getBool(floorIconPreferenceKey) ?? false;
   String? get _floorIcon =>
       floorIconEnabled ? NativeBridge.iconForFloor(latest?.floorForIcon) : null;
 

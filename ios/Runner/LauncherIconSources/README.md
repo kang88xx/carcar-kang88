@@ -1,33 +1,31 @@
-# Alternate launcher icons
+# Launcher icons
 
-The default icon is the 차자리 pin (design direction A, 2026-11-10): brand blue
-`#2563EB` background, a white map pin holding the car silhouette, and a deeper
-blue `#1D4ED8` ground shadow. The eleven floor icons F1–F5/B1–B6 use the same
-pin with the floor label inside the pin head, so the launcher icon reads as
-"the car is here, on B2" after a parking record is saved. Eight earlier color
-variants (the old P mark) remain for compatibility only. `Default.svg` and
-`assets/launcher/*.svg` are generated vector sources; the opaque RGB rasters
-live in `../Assets.xcassets/AppIcon*.appiconset/`.
+The current icon (2026-12-25) is a blue car seen from above between two yellow
+bay lines on a cream plate. The default icon has no lettering; the eleven floor
+icons F1–F5/B1–B6 write the floor on the car's roof. See "주차 칸 아이콘 ·
+2026-12-25" in `DESIGN.md`.
 
-Regenerate with the existing browser QA tooling (no runtime dependency; the
-bundled NotoSansKR Bold renders the floor labels):
+Regenerate and check from the repository root:
 
 ```sh
-PLAYWRIGHT_MODULE=/path/to/playwright node ios/Runner/LauncherIconSources/generate.cjs
+PLAYWRIGHT_DIR=/path/to/playwright node assets/launcher/generate.cjs
 python3 ios/Runner/LauncherIconSources/check.py
 ```
 
-One run writes the default pin (iPhone/iPad sets, Android legacy raster, web
-icons) and all floor pins (iPhone/iPad sets, Android legacy raster, transparent
-adaptive foreground layers, Android 13+ monochrome layers with the label knocked
-out of the pin, and the `mipmap-anydpi-v33` XML that references them). The
-generated `*.svg` sources name the Noto font without embedding it, so view the
-PNGs rather than the SVGs for the final look. Add `--legacy` only when intentionally
-regenerating the compatibility variants. The Android default adaptive
-foreground is the hand-maintained vector
-`android/app/src/main/res/drawable/ic_launcher_foreground.xml` with the same
-pin geometry. The in-app `PinMark` widget (`lib/shared/components.dart`) draws
-the identical geometry so the home header follows the launcher icon.
+`generate.cjs` renders and validates everything first, then writes the iPhone and
+iPad sets, the Android legacy, adaptive foreground and monochrome layers, the web
+icons, the in-app mark, the SVG sources and `assets/launcher/manifest.json`. The
+SVGs name Noto Sans KR without embedding it, so view the PNGs for the final look.
+The adaptive icon XML is maintained by hand.
+
+`check.py` needs only Python. It compares every icon with the SHA-256 in the
+manifest, rejects unlisted icons, and tests catalog sizes, opaque iOS RGB, and the
+roof, windscreen and floor label of the Android layers.
+
+The files here belong to earlier designs. `generate.cjs` in this folder draws the
+old pin and stops unless given `--legacy-pin`, which overwrites the current icons.
+The eight colour sets (`AppIconBlack` … `AppIconWhite`) remain for compatibility
+only; the current generator does not touch them.
 
 Xcode's `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` is configured in all three
 Runner configurations. Xcode generates `CFBundleIcons` and iPad entries; those

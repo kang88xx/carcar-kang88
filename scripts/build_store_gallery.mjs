@@ -50,9 +50,9 @@ function poster(scene, shot, icon, widget, width, height) {
     .screen{min-width:0;min-height:0;width:auto;max-width:100%;height:100%;object-fit:contain;border-radius:${w(.024)};
       box-shadow:0 0 0 2px ${dark ? '#71829d' : '#cfdbec'},0 10px 60px #0c1c361f}
     </style><body><header><div class="brand">주디 · 주차 어디?</div><h1>${scene.headline}</h1>
-    ${icon && !widget ? '<img class="icon" alt="주차 기둥 앱 아이콘" src="'+imageURI(icon,'png')+'">' : ''}
+    ${icon && !widget ? '<img class="icon" alt="주차한 차 앱 아이콘" src="'+imageURI(icon,'png')+'">' : ''}
     <p>${scene.caption}</p></header>
-    ${widget ? '<div class="surfaces"><figure><img class="widget-example" alt="저장한 위치를 표시한 위젯" src="'+imageURI(widget,'png')+'"><figcaption>홈 화면 위젯</figcaption></figure><figure><img class="icon-example" alt="B2 기둥 아이콘" src="'+imageURI(icon,'png')+'"><figcaption>층수 앱 아이콘</figcaption></figure></div>' : ''}
+    ${widget ? '<div class="surfaces"><figure><img class="widget-example" alt="저장한 위치를 표시한 위젯" src="'+imageURI(widget,'png')+'"><figcaption>홈 화면 위젯</figcaption></figure><figure><img class="icon-example" alt="지붕에 B2가 적힌 자동차 아이콘" src="'+imageURI(icon,'png')+'"><figcaption>층수 앱 아이콘</figcaption></figure></div>' : ''}
     <main><img class="screen" alt="앱 실제 화면" src="${imageURI(shot,'jpeg')}"></main></body></html>`;
 }
 

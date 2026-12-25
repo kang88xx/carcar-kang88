@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app/theme.dart';
+import 'roof_lettering.g.dart';
 
 const _joiner = '\u2060';
 final _latin = RegExp(r'^[A-Za-z0-9]$');
@@ -55,7 +56,7 @@ class KeepAllText extends Text {
   }
 }
 
-/// App name beside the parking pillar used on the launcher.
+/// App name beside the parked car used on the launcher.
 class Brand extends StatelessWidget {
   const Brand({super.key, this.large = false, this.location});
   final bool large;
@@ -64,7 +65,7 @@ class Brand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      ParkingPillar(size: large ? 52 : 36, location: location),
+      ParkingMark(size: large ? 52 : 36, location: location),
       const SizedBox(width: 10),
       Text(
         '주디',
@@ -79,28 +80,26 @@ class Brand extends StatelessWidget {
   );
 }
 
-/// The plate on the in-app pillar can display a user-entered location.
-class ParkingPillar extends StatelessWidget {
-  const ParkingPillar({super.key, this.size = 36, this.location});
+/// The launcher artwork, with a user-entered location on the car's roof.
+class ParkingMark extends StatelessWidget {
+  const ParkingMark({super.key, this.size = 36, this.location});
   final double size;
   final String? location;
 
   @override
   Widget build(BuildContext context) {
-    final label = location == null || location!.isEmpty ? 'P' : location!;
+    final label = location ?? '';
     return Semantics(
       image: true,
-      label: location == null || location!.isEmpty
-          ? '주차 기둥'
-          : '주차 기둥, $location',
+      label: label.isEmpty ? '주차한 차' : '주차한 차, $label',
       child: ExcludeSemantics(
         child: ClipRRect(
           borderRadius: BorderRadius.circular(size * 0.23),
           child: SizedBox.square(
             dimension: size,
             child: CustomPaint(
-              foregroundPainter: _PillarLettering(label),
-              child: Image.asset('assets/brand/parking-pillar.png'),
+              foregroundPainter: label.isEmpty ? null : _RoofLettering(label),
+              child: Image.asset('assets/brand/parking-mark.png'),
             ),
           ),
         ),
@@ -109,21 +108,24 @@ class ParkingPillar extends StatelessWidget {
   }
 }
 
-class _PillarLettering extends CustomPainter {
-  const _PillarLettering(this.label);
+class _RoofLettering extends CustomPainter {
+  const _RoofLettering(this.label);
   final String label;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Coordinates match the blue front panel of the launcher artwork.
+    // The car's own coordinates, as in assets/launcher/generate.cjs.
     canvas.scale(size.width / 1024, size.height / 1024);
+    canvas.translate(512, 520);
+    canvas.scale(1.07);
     final compact = label.characters.length <= 2;
     final text = TextPainter(
       text: TextSpan(
         text: label,
         style: TextStyle(
           fontFamily: 'NotoSansKR',
-          fontSize: compact ? 272 : 112,
+          fontSize: compact ? 288 : 112,
+          letterSpacing: compact ? -10 : 0,
           fontWeight: FontWeight.w700,
           height: 1.1,
           color: Colors.white,
@@ -134,13 +136,27 @@ class _PillarLettering extends CustomPainter {
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
       textScaler: TextScaler.noScaling,
-    )..layout(minWidth: 472, maxWidth: 472);
-    text.paint(canvas, Offset(204, 488 - text.height / 2));
+    )..layout(minWidth: 400, maxWidth: 400);
+    // Floors centre on their ink, other text on its box.
+    final start = roofLetteringStart[label];
+    final left = start == null
+        ? -200.0
+        : start -
+              text
+                  .getOffsetForCaret(const TextPosition(offset: 0), Rect.zero)
+                  .dx;
+    // Two characters centre on their capitals (0.733 em), longer text on its box.
+    final top = compact
+        ? 86 +
+              288 * 0.733 / 2 -
+              text.computeDistanceToActualBaseline(TextBaseline.alphabetic)
+        : 86 - text.height / 2;
+    text.paint(canvas, Offset(left, top));
     text.dispose();
   }
 
   @override
-  bool shouldRepaint(_PillarLettering old) => old.label != label;
+  bool shouldRepaint(_RoofLettering old) => old.label != label;
 }
 
 /// The yellow and navy band at the foot of a parking pillar. Decorative: it

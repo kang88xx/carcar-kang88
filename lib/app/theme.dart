@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// The parking pillar of the launcher icon, as a palette: pillar-cream canvas,
+/// The app palette, first taken from a garage pillar: pillar-cream canvas,
 /// white cards, navy ink, the pillar's blue for actions and the hazard stripe's
 /// yellow as the one signal colour. The last parking location sits on a navy
 /// sign so it reads first, like the lettering painted on a garage pillar.

@@ -1,5 +1,9 @@
 # 주디 (주차 어디?)
 
+**2026-12-25 · Android 1.0.5 (22) Play 출시 준비(미배포).** 업로드 키로 서명한 번들을 만들고 등록 자료를 준비했다. Play Console 등록과 테스터 모집, 실기기 확인은 아직이다. [Play 출시 준비](docs/play-store/README.md)
+
+**2026-12-25 · 앱 아이콘 변경(미배포).** 새 아이콘은 노란 주차선 사이에 선 파란 차를 위에서 본 그림이고, 층수 아이콘은 차 지붕에 층을 표시한다. 아래 배포 기록의 주차 기둥 아이콘은 이전 디자인이다. 생성 방법은 [DESIGN.md](DESIGN.md)의 "주차 칸 아이콘 · 2026-12-25" 절에 있다.
+
 **2026-12-07 · 주디 1.0.4 (19) App Store 심사 제출.** 한국 스토어 이름은 ‘주디 (주차 어디?) - 주차 위치 기록’이다. 주차 기둥 아이콘, 표지판 촬영·한 줄 위치 기록, 새 설명과 iPhone·iPad 이미지 10장을 반영했다. Apple은 19:47 KST에 심사 대기를 확인했으며 승인 후 자동 출시된다. [제출 기록](docs/app-store/PUBLISH_1.0.4.md)
 
 **2026-12-23 · iOS 1.0.5 (21) TestFlight 내부 배포 완료.** 앱 아이콘의 주차 기둥 색으로 화면을 개편하고, 신호 없는 주차장에서도 마지막 위치가 보이게 했습니다. 촬영 바로가기와 최근 주차 위치로 기록이 짧아졌습니다. Apple 처리 `VALID`와 내부 테스트 그룹의 빌드 연결을 확인했습니다. [배포 기록](docs/APP_STORE_HANDOFF.md)
@@ -67,7 +71,7 @@ flutter run --dart-define-from-file=config/local.json
 - 정사각형 네이티브 위젯의 기록 시각·위치 표시와 표지판 촬영 바로 가기(앱 이름 없는 고대비 위젯)
 - 기기별 가족 알림·야간 시간대·독립적인 차량 찾기 표시
 - 얇은 iOS Live Activity와 표시 종료 버튼·Dynamic Island의 자동차/층수 묶음
-- 자리 핀 앱 아이콘과 주차 층수를 핀 안에 표시하는 층수 아이콘 11종(F1–F5, B1–B6; iPhone은 설정에서 켠 기기만 적용·기본 꺼짐, Android는 자동), 저장 층에 맞춰 함께 바뀌는 홈 헤더 핀·홈 화면 위젯 추가 안내
+- 자리 핀 앱 아이콘과 주차 층수를 핀 안에 표시하는 층수 아이콘 11종(F1–F5, B1–B6; 설정에서 켠 기기만 적용, 기본 꺼짐), 저장 층에 맞춰 함께 바뀌는 홈 헤더 핀·홈 화면 위젯 추가 안내
 
 ## 검증
 
@@ -104,7 +108,14 @@ flutter build web --release
 bash scripts/preview.sh
 ```
 
-Android 개발용 APK는 `build/app/outputs/flutter-apk/app-debug.apk`에 생성됩니다. Play 출시용 서명키는 포함하지 않습니다. 웹 미리보기는 카메라·위젯·푸시의 실제 휴대폰 검증을 대신하지 않습니다.
+Android 개발용 APK는 `build/app/outputs/flutter-apk/app-debug.apk`에 생성됩니다.
+
+Play에 올릴 번들은 업로드 키로 서명합니다. 키와 비밀번호는 저장소에 넣지 않으며, Git에서 제외된 `android/key.properties`(`storeFile`·`storePassword`·`keyAlias`·`keyPassword`)가 저장소 밖의 키 파일을 가리킵니다. 이 파일이 없으면 릴리스 빌드는 서명 없이 만들어지고 디버그 인증서로 대신 서명하지 않습니다. 출시 절차와 등록 자료는 [Play 출시 준비](docs/play-store/README.md)에 있습니다.
+
+```bash
+flutter build appbundle --release --dart-define-from-file=config/local.json
+```
+ 웹 미리보기는 카메라·위젯·푸시의 실제 휴대폰 검증을 대신하지 않습니다.
 
 독립 iOS 서명 환경을 구성할 경우 수동 `Upload TestFlight build` workflow가 요구하는 환경 변수와 GitHub Secrets를 설정해야 합니다. 현재 차자리 배포에는 기존 비공개 CI를 사용합니다. 비밀키를 공개 workflow 파일에 직접 넣지 않습니다.
 

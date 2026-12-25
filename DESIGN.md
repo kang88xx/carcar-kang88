@@ -206,7 +206,20 @@ Implementation scope: iOS ParkingWidget view/configuration; Android ParkingWidge
 
 Acceptance: the timestamp comes from the saved record; missing/invalid records and long labels stay readable; cold/warm carcar://parking opens one existing parking form only after a valid controller and vehicle are ready; carcar://home opens home; logout/session replacement cannot replay an old pending request; app saving still waits for server confirmation. Run Dart format, Flutter analyze/tests, Android resource/Kotlin build and timestamp/security checks. iOS compilation and native visual/tap validation require Mac/Xcode; local WSL checks must not be reported as those results. Existing medium/large iOS widgets may need replacement with the small widget after installing the new build.
 
+## 주차 칸 아이콘 · 2026-12-25
+
+현재 앱 아이콘이다. 위에서 내려다본 파란 차가 노란 주차선 두 줄 사이에 서 있다. 기본 아이콘에는 글자가 없고, 층수 아이콘 11종은 차 지붕에 F1–F5 또는 B1–B6를 흰색으로 쓴다. 층을 고르는 규칙은 이전과 같다.
+
+- 색: 크림 바탕 #FBFAF6→#E9E5D8, 차 #3D76F5→#1C47B6, 유리 #1B3A68→#0D1F3A, 주차선 #F7B21A, 전조등 #FFD86B, 글자 #FFFFFF.
+- 글자: Noto Sans KR Bold. 좌우는 글자 폭이 아니라 실제로 칠해지는 모양을 재어 지붕 가운데에 맞춘다. 중심은 위에서 59.8%, 대문자 높이는 아이콘의 약 22.1%다.
+- Android: 둥근 마스크에 맞춰 주차선을 짧게 하고 그림을 0.9배로 그려, 108dp 캔버스의 가운데 72dp에 놓는다. 배경색은 #F3F0E6이다. 단색 레이어는 알파만 쓰므로 유리·전조등·층 글자를 투명하게 뚫고 주차선은 50% 농도로 둔다.
+- 웹 maskable: 반지름 40% 안전 영역에 주차선 끝까지 들어오도록 0.8배로 그린다.
+- 앱 안: `ParkingMark`가 `assets/brand/parking-mark.png` 위에 위치를 쓴다. 위치가 없으면 차만 보여 준다.
+- 생성: `assets/launcher/generate.cjs`가 iOS·Android·웹·앱 안의 PNG와 SVG 원본, 해시 목록 `manifest.json`을 모두 만든다. `ios/Runner/LauncherIconSources/check.py`가 파일과 목록을 대조한다. `generate.swift`는 이전 기둥을 그리므로 실행하지 않는다.
+
 ## 주차 기둥 아이콘 · 2026-12-07
+
+이전 디자인이다. 현재 아이콘은 위의 "주차 칸 아이콘 · 2026-12-25"를 따른다.
 
 기본 아이콘은 주차 기둥에 P를 표시한다. 층수 아이콘 11종은 기둥의 같은 면에 F1–F5 또는 B1–B6를 표시한다. 기기 설정과 저장된 위치를 기준으로 아이콘을 선택하며, 자유 입력 문구에서 지원 층수를 확정할 수 없으면 기본 P를 사용한다. 앱과 위젯의 위치 영역은 저장된 문구를 보여 준다.
 

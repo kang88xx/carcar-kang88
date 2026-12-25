@@ -113,57 +113,68 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
-  test('iPhone is off by default and never changes a new user icon', () async {
-    await device({});
-    current = null;
-    expect(controller.floorIconEnabled, isFalse);
-    await controller.initialize();
-    await drain();
-    repository.pendingSave = Completer()..complete(floorRecord('B2'));
-    await controller.save(const ParkingDraft(floor: 'B2', zone: 'A'));
-    await drain();
-    await controller.syncFloorIcon();
-    expect(controller.latest!.floor, 'B2');
-    expect(writes, isEmpty);
-    expect(current, isNull);
-    expect(controller.iconWarning, isNull);
-  });
-  test(
-    'iPhone left off returns an applied floor icon to default once',
-    () async {
+  for (final (name, platform) in [
+    ('iPhone', TargetPlatform.iOS),
+    ('Android', TargetPlatform.android),
+  ]) {
+    test('$name is off by default and never changes a new user icon', () async {
+      debugDefaultTargetPlatformOverride = platform;
       await device({});
-      await controller.initialize();
-      await drain();
-      expect(writes, [null]);
-      expect(current, isNull);
-      repository.record = floorRecord('F3');
-      await controller.refresh();
-      await drain();
-      expect(writes, [null]);
-    },
-  );
-  test(
-    'switching off restores the default icon and on applies the floor',
-    () async {
-      await controller.initialize();
-      await drain();
-      expect(writes, isEmpty);
-      await controller.setFloorIconEnabled(false);
+      current = null;
       expect(controller.floorIconEnabled, isFalse);
-      expect(writes, [null]);
+      await controller.initialize();
+      await drain();
+      repository.pendingSave = Completer()..complete(floorRecord('B2'));
+      await controller.save(const ParkingDraft(floor: 'B2', zone: 'A'));
+      await drain();
+      await controller.syncFloorIcon();
+      expect(controller.latest!.floor, 'B2');
+      expect(writes, isEmpty);
       expect(current, isNull);
-      await controller.setFloorIconEnabled(true);
-      expect(controller.floorIconEnabled, isTrue);
-      expect(writes, [null, 'floor_b1']);
-      expect(current, 'floor_b1');
-      expect(
-        (await SharedPreferences.getInstance()).getBool(
-          AppController.floorIconPreferenceKey,
-        ),
-        isTrue,
-      );
-    },
-  );
+      expect(controller.iconWarning, isNull);
+    });
+    test(
+      '$name left off returns an applied floor icon to default once',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        await device({});
+        await controller.initialize();
+        await drain();
+        expect(writes, [null]);
+        expect(current, isNull);
+        repository.record = floorRecord('F3');
+        await controller.refresh();
+        await drain();
+        expect(writes, [null]);
+      },
+    );
+    test(
+      '$name switching on applies the floor and off restores the default',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        await device({});
+        current = null;
+        await controller.initialize();
+        await drain();
+        expect(writes, isEmpty);
+        await controller.setFloorIconEnabled(true);
+        expect(controller.floorIconEnabled, isTrue);
+        expect(writes, ['floor_b1']);
+        repository.record = floorRecord('B2');
+        await controller.refresh();
+        await drain();
+        expect(writes, ['floor_b1', 'floor_b2']);
+        expect(current, 'floor_b2');
+        final stored = await SharedPreferences.getInstance();
+        expect(stored.getBool(AppController.floorIconPreferenceKey), isTrue);
+        await controller.setFloorIconEnabled(false);
+        expect(controller.floorIconEnabled, isFalse);
+        expect(writes, ['floor_b1', 'floor_b2', null]);
+        expect(current, isNull);
+        expect(stored.getBool(AppController.floorIconPreferenceKey), isFalse);
+      },
+    );
+  }
   test('a choice that cannot be stored changes nothing', () async {
     controller.dispose();
     controller = AppController(repository);
@@ -177,20 +188,6 @@ void main() {
     );
     expect(controller.floorIconEnabled, isFalse);
     expect(writes, isEmpty);
-  });
-  test('Android stays automatic with no stored choice', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await device({});
-    current = null;
-    expect(controller.floorIconEnabled, isTrue);
-    await controller.initialize();
-    await drain();
-    expect(writes, ['floor_b1']);
-    repository.record = floorRecord('B2');
-    await controller.refresh();
-    await drain();
-    expect(writes, ['floor_b1', 'floor_b2']);
-    expect(current, 'floor_b2');
   });
   test('save changes icon only after server confirmation', () async {
     await controller.initialize();

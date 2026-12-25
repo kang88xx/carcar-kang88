@@ -56,12 +56,10 @@ void main() {
       SharedPreferences.getInstance,
     );
     await preferences.remove(DemoParkingRepository.storageKey);
-    if (Platform.isIOS) {
-      // The iPhone floor icon is a per-device switch that starts off. This run
-      // starts as a device that has it switched on, so the real icon path and
-      // UIKit's two icon notices (first B2, then the saved B3) are exercised.
-      await preferences.setBool(AppController.floorIconPreferenceKey, true);
-    }
+    // The floor icon is a per-device switch that starts off. This run starts as
+    // a device that has it switched on, so the real icon path and, on iPhone,
+    // UIKit's two icon notices (first B2, then the saved B3) are exercised.
+    await preferences.setBool(AppController.floorIconPreferenceKey, true);
     await step('app-main', app.main);
     await settle();
     await tester.ensureVisible(find.text('체험 시작하기'));
@@ -305,7 +303,14 @@ void main() {
         find.widgetWithText(SwitchListTile, '주차 층수 앱 아이콘'),
       );
       expect(floorIcon.value, isTrue);
-      expect(find.textContaining('iPhone이 확인 창을'), findsOneWidget);
+      expect(
+        find.text(
+          Platform.isIOS
+              ? '켜면 층이 바뀔 때마다 iPhone이 확인 창을 띄워요.'
+              : '켜면 저장한 층에 맞춰 앱 아이콘이 바뀌어요.',
+        ),
+        findsOneWidget,
+      );
       await binding.takeScreenshot('native-launcher-floor');
 
       await reveal('알림');

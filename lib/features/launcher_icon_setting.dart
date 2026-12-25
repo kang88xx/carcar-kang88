@@ -1,11 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../app/theme.dart';
 import '../core/app_controller.dart';
-import '../core/native_bridge.dart';
 import '../core/repository.dart';
 import '../shared/components.dart';
 
-/// The floor icon of this device: a switch on iPhone, automatic on Android.
+/// The floor icon of this device: a switch that starts off.
 /// It is never a shared vehicle color selector.
 class LauncherIconSetting extends StatefulWidget {
   const LauncherIconSetting({super.key, required this.controller});
@@ -16,49 +15,6 @@ class LauncherIconSetting extends StatefulWidget {
 
 class _LauncherIconSettingState extends State<LauncherIconSetting> {
   bool _busy = false;
-  Future<void> _details() async {
-    final floor = widget.controller.latest?.floorForIcon;
-    final supportedFloor = NativeBridge.iconForFloor(floor) != null;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('주차 층수 앱 아이콘'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: ParkingPillar(
-                size: 76,
-                location: supportedFloor ? floor : null,
-              ),
-            ),
-            const SizedBox(height: 20),
-            const KeepAllText(
-              '주차 기둥 모양의 앱 아이콘에 저장한 층을 표시해요. 지상 F1~F5와 지하 B1~B6을 지원해요.',
-            ),
-            const SizedBox(height: 12),
-            const KeepAllText(
-              '문구에서 층을 하나로 확인하기 어렵거나 지원 범위를 벗어나면 기둥에 P를 표시해요. 다른 가족이 남긴 위치는 앱을 다시 열 때 반영해요.',
-            ),
-            const SizedBox(height: 12),
-            const KeepAllText(
-              '홈 화면에 반영되는 시점은 기기에 따라 다를 수 있어요.',
-              style: AppText.caption,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('닫기'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _toggle(bool enabled) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -84,23 +40,17 @@ class _LauncherIconSettingState extends State<LauncherIconSetting> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (NativeBridge.floorIconIsOptIn)
-        SwitchRow(
-          icon: Icons.apps_rounded,
-          title: '주차 층수 앱 아이콘',
-          subtitle:
-              widget.controller.iconWarning ??
-              '켜면 층이 바뀔 때마다 iPhone이 확인 창을 띄워요.',
-          value: widget.controller.floorIconEnabled,
-          onChanged: _busy ? null : _toggle,
-        )
-      else
-        ActionRow(
-          icon: Icons.apps_rounded,
-          title: '주차 층수 앱 아이콘',
-          subtitle: widget.controller.iconWarning ?? '저장한 층수에 맞춰 자동으로 바뀌어요.',
-          onTap: _details,
-        ),
+      SwitchRow(
+        icon: Icons.apps_rounded,
+        title: '주차 층수 앱 아이콘',
+        subtitle:
+            widget.controller.iconWarning ??
+            (defaultTargetPlatform == TargetPlatform.iOS
+                ? '켜면 층이 바뀔 때마다 iPhone이 확인 창을 띄워요.'
+                : '켜면 저장한 층에 맞춰 앱 아이콘이 바뀌어요.'),
+        value: widget.controller.floorIconEnabled,
+        onChanged: _busy ? null : _toggle,
+      ),
       if (widget.controller.iconWarning != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),

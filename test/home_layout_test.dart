@@ -239,16 +239,16 @@ void main() {
       find.descendant(of: header, matching: find.textContaining('123가 4567')),
       findsOneWidget,
     );
-    expect(find.bySemanticsLabel('주차 기둥, B2'), findsOneWidget);
+    expect(find.bySemanticsLabel('주차한 차, B2'), findsOneWidget);
 
-    // A place without a floor keeps the plain P instead of unreadable words.
+    // A place without a floor keeps the plain car instead of unreadable words.
     await showHome(
       tester,
       size: const Size(393, 852),
       records: [written('gate', '정문 옆 방문객 주차장')],
     );
-    expect(find.bySemanticsLabel('주차 기둥'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('주차 기둥, ')), findsNothing);
+    expect(find.bySemanticsLabel('주차한 차'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('주차한 차, ')), findsNothing);
   });
 
   testWidgets('places written before are one tap away in the record sheet', (

@@ -49,7 +49,10 @@ void main() {
     testWidgets(
       description,
       body,
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
   }
 
@@ -181,28 +184,7 @@ void main() {
       ),
     ),
   );
-  testWidgets(
-    'Android floor details are informative, with no switch and no icon write',
-    (tester) async {
-      final controller = AppController(FloorRepository());
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(screen(controller));
-      await tester.pumpAndSettle();
-      expect(find.byType(SwitchListTile), findsNothing);
-      expect(find.text('저장한 층수에 맞춰 자동으로 바뀌어요.'), findsOneWidget);
-      await tester.tap(find.text('주차 층수 앱 아이콘'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsNothing);
-      expect(find.textContaining('F1~F5'), findsOneWidget);
-      expect(find.textContaining('iPhone'), findsNothing);
-      await tester.tap(find.text('닫기'));
-      await tester.pumpAndSettle();
-      expect(calls.where((c) => c.method == 'setLauncherIcon'), isEmpty);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
-  iconWidgetTest('iPhone offers one switch, off by default, and no dialog', (
+  iconWidgetTest('offers one switch, off by default, and no dialog', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -219,13 +201,21 @@ void main() {
       isFalse,
     );
     expect(find.text('주차 층수 앱 아이콘'), findsOneWidget);
-    expect(find.text('켜면 층이 바뀔 때마다 iPhone이 확인 창을 띄워요.'), findsOneWidget);
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    expect(
+      find.text('켜면 층이 바뀔 때마다 iPhone이 확인 창을 띄워요.'),
+      isIOS ? findsOneWidget : findsNothing,
+    );
+    expect(
+      find.text('켜면 저장한 층에 맞춰 앱 아이콘이 바뀌어요.'),
+      isIOS ? findsNothing : findsOneWidget,
+    );
     expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
     expect(calls.where((c) => c.method == 'setLauncherIcon'), isEmpty);
   });
   iconWidgetTest(
-    'iPhone switch applies the confirmed floor and off restores the default',
+    'switch applies the confirmed floor and off restores the default',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
@@ -319,30 +309,16 @@ void main() {
     expect(current, 'floor_b2');
     expect(calls.where((c) => c.method == 'setLauncherIcon'), hasLength(1));
   });
-  testWidgets(
-    'floor row fits narrow width and large text',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 740);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final controller = AppController(FloorRepository());
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(screen(controller, scale: 2));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        expect(find.byType(SwitchListTile), findsOneWidget);
-      } else {
-        await tester.tap(find.text('주차 층수 앱 아이콘'));
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.iOS,
-      TargetPlatform.android,
-    }),
-  );
+  iconWidgetTest('floor row fits narrow width and large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = AppController(FloorRepository());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(screen(controller, scale: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SwitchListTile), findsOneWidget);
+  });
 }

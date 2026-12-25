@@ -162,9 +162,9 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  /// The floor the launcher icon can show, or the plain P: a whole written
+  /// The floor the launcher icon can show, or null for the plain car: a whole written
   /// location is not readable at the size of the mark.
-  String? get _pillarFloor {
+  String? get _markFloor {
     final floor = c.latest?.floorForIcon;
     return NativeBridge.iconForFloor(floor) == null ? null : floor;
   }
@@ -450,7 +450,7 @@ class _AppShellState extends State<AppShell> {
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 12),
-              child: Brand(location: _pillarFloor),
+              child: Brand(location: _markFloor),
             ),
             const SizedBox(height: 40),
             ...List.generate(
@@ -509,12 +509,12 @@ class _AppShellState extends State<AppShell> {
     } else if (vehicle == null) {
       lead = const Align(alignment: Alignment.centerLeft, child: Brand());
     } else {
-      // The car this phone follows is the title of home; the pillar carries
+      // The car this phone follows is the title of home; the mark carries
       // the brand.
       lead = Row(
         children: [
           if (!wide) ...[
-            ParkingPillar(size: 44, location: _pillarFloor),
+            ParkingMark(size: 44, location: _markFloor),
             const SizedBox(width: 12),
           ],
           Expanded(

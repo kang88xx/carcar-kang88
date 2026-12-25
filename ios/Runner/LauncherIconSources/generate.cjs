@@ -1,3 +1,10 @@
+// SUPERSEDED by assets/launcher/generate.cjs (2026-12-25). This script draws the old
+// pin and would overwrite the current icons, so it stops unless given --legacy-pin.
+if (!process.argv.includes('--legacy-pin')) {
+  console.error('This script draws the old pin icon. Use assets/launcher/generate.cjs instead.');
+  process.exit(1);
+}
+
 // Render launcher icons from SVG sources; never edit an existing bitmap by hand.
 // Uses the already installed browser QA tool; no app/runtime dependency is added.
 //
