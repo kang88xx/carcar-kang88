@@ -47,6 +47,7 @@ test('APNs uses production endpoint, signed auth and generic private payload', a
   assert.equal(JSON.parse(Buffer.from(jwt[0], 'base64url')).alg, 'ES256');
   assert.equal(Buffer.from(jwt[2], 'base64url').length, 64);
   const body = JSON.parse(call.options.body);
+  assert.equal(body.aps.alert.title, '주디');
   assert.equal(body.aps.alert.body, '가족의 주차 위치가 업데이트됐어요.');
   assert.equal(body.aps.category, 'carcar_family');
   assert.equal(body.kind, 'parking_updated');

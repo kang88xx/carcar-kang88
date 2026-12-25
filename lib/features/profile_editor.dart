@@ -4,17 +4,24 @@ import '../shared/components.dart';
 
 Future<bool> openProfileEditor(
   BuildContext context,
-  ParkingRepository repository,
-) async =>
+  ParkingRepository repository, {
+  Duration timeout = const Duration(seconds: 15),
+}) async =>
     await showSheetDialog<bool>(
       context,
-      builder: (_) => ProfileEditorDialog(repository: repository),
+      builder: (_) =>
+          ProfileEditorDialog(repository: repository, timeout: timeout),
     ) ??
     false;
 
 class ProfileEditorDialog extends StatefulWidget {
-  const ProfileEditorDialog({super.key, required this.repository});
+  const ProfileEditorDialog({
+    super.key,
+    required this.repository,
+    this.timeout = const Duration(seconds: 15),
+  });
   final ParkingRepository repository;
+  final Duration timeout;
 
   @override
   State<ProfileEditorDialog> createState() => _ProfileEditorDialogState();
@@ -38,7 +45,10 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
       _error = null;
     });
     try {
-      final name = await widget.repository.profileName();
+      final name = await answeredWithin(
+        widget.timeout,
+        widget.repository.profileName(),
+      );
       if (!mounted) return;
       _name.text = name;
       _loaded = true;
@@ -56,7 +66,10 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
       _error = null;
     });
     try {
-      await widget.repository.updateProfileName(_name.text);
+      await answeredWithin(
+        widget.timeout,
+        widget.repository.updateProfileName(_name.text),
+      );
       if (mounted) Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (mounted) setState(() => _error = friendlyError(error));
@@ -107,6 +120,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
                   decoration: const InputDecoration(
                     labelText: '가족에게 표시할 이름',
                     hintText: '예: 민수, 엄마',
+                    counterText: '',
                   ),
                   textInputAction: TextInputAction.done,
                   validator: (value) {

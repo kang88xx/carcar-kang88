@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'package:carcar/app/theme.dart';
+import 'package:carcar/core/app_controller.dart';
 import 'package:carcar/core/repository.dart';
 import 'package:carcar/features/auth_screen.dart';
+import 'package:carcar/features/management.dart';
 import 'package:carcar/features/profile_editor.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -418,6 +421,69 @@ void main() {
     },
   );
 
+  testWidgets('profile name keeps its limit without a visible counter', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      ProfileEditorDialog(repository: ProfileRepository()),
+    );
+    final name = find.byType(TextField);
+    expect(tester.widget<TextField>(name).maxLength, 40);
+    await tester.enterText(name, '가' * 50);
+    await tester.pump();
+    expect(tester.widget<TextField>(name).controller!.text, '가' * 40);
+    expect(find.textContaining(RegExp(r'^\d+\s*/\s*\d+$')), findsNothing);
+  });
+
+  test('sign-in name suggestion comes only from a non-empty account name', () {
+    User user(Map<String, dynamic>? data) => User(
+      id: 'owner',
+      appMetadata: const {},
+      userMetadata: data,
+      aud: 'authenticated',
+      createdAt: '2026-01-01T00:00:00Z',
+    );
+    expect(accountDisplayName(user({'full_name': ' 김민수 '})), '김민수');
+    expect(
+      accountDisplayName(user({'full_name': ' ', 'name': 'Minsu'})),
+      'Minsu',
+    );
+    expect(
+      accountDisplayName(user({'full_name': 7, 'email': 'a@b.c'})),
+      isNull,
+    );
+    expect(accountDisplayName(user(null)), isNull);
+    expect(accountDisplayName(null), isNull);
+    // Never longer than a profile name may be.
+    expect(
+      validatedProfileName(accountDisplayName(user({'name': '가' * 60}))!),
+      '가' * 40,
+    );
+  });
+
+  test('server errors read as what the user can do next', () {
+    expect(
+      friendlyError(
+        const PostgrestException(message: 'invalid_plate', code: '22023'),
+      ),
+      '차량 번호를 확인해 주세요. 예: 123가 4567',
+    );
+    // Sign-in is Apple or Google only: nothing to type, nothing to re-enter.
+    for (final error in const [
+      AuthException('Invalid login', code: 'invalid_credentials'),
+      AuthException('Email not confirmed', code: 'email_not_confirmed'),
+      AuthException('private detail', statusCode: '500'),
+    ]) {
+      expect(friendlyError(error), '로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    // One invitation is for one person: say so and what to ask the family for.
+    expect(
+      friendlyError(const InvalidInviteException()),
+      '이미 사용했거나 24시간이 지난 초대예요. 가족에게 새 초대를 받아 주세요.',
+    );
+  });
+
   test('profile name uses bounded Unicode character count', () {
     expect(validatedProfileName('  가족  '), '가족');
     expect(validatedProfileName('😀' * 40), '😀' * 40);
@@ -463,6 +529,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('이름 저장').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'customer support shows selectable contacts and copies exact values',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final repository = DemoParkingRepository(preferences);
+      await repository.initialize();
+      final controller = AppController(repository);
+      addTearDown(controller.dispose);
+      String? clipboard;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              clipboard = (call.arguments as Map)['text'] as String;
+            }
+            if (call.method == 'Clipboard.getData') return {'text': clipboard};
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SettingsScreen(
+                controller: controller,
+                preferences: preferences,
+                onLogout: () async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('고객지원'));
+      await tester.tap(find.text('고객지원'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        find.widgetWithText(SelectableText, 'kang88xx@gmail.com'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(
+          SelectableText,
+          'https://kang88xx.github.io/carcar-kang88/support/',
+        ),
+        findsOneWidget,
+      );
+      expect(clipboard, isNull);
+      await tester.tap(find.text('이메일 복사'));
+      await tester.pumpAndSettle();
+      expect(
+        (await Clipboard.getData(Clipboard.kTextPlain))?.text,
+        'kang88xx@gmail.com',
+      );
+      await tester.tap(find.text('고객지원 링크 복사'));
+      await tester.pumpAndSettle();
+      expect(
+        (await Clipboard.getData(Clipboard.kTextPlain))?.text,
+        'https://kang88xx.github.io/carcar-kang88/support/',
+      );
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
     },
   );
 

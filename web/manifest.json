@@ -1,6 +1,6 @@
 {
-    "name": "차자리",
-    "short_name": "차자리",
+    "name": "주디 (주차 어디?)",
+    "short_name": "주디",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#2563EB",

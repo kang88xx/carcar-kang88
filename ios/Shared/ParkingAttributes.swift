@@ -5,12 +5,16 @@ import Foundation
 @available(iOS 16.1, *)
 struct ParkingAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
+        let locationLabel: String?
         let floor: String
         let zone: String
         let spot: String
         let expiresAt: Date
     }
     let vehicleName: String
+    var userId: String?
+    var vehicleId: String?
+    var isDemo: Bool?
 }
 
 // Shared by Runner and the widget extension: LiveActivityIntent executes in the app process.

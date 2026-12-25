@@ -1,20 +1,31 @@
-# Alternate launcher icons
+# Launcher icons
 
-The default P mark uses the app's blue palette. Eight earlier color variants
-remain for compatibility. The `*.svg` files are vector sources; their opaque
-RGB raster outputs live in `../Assets.xcassets/AppIcon*.appiconset/`.
+The current icon (2026-12-25) is a blue car seen from above between two yellow
+bay lines on a cream plate. The default icon has no lettering; the eleven floor
+icons F1–F5/B1–B6 write the floor on the car's roof. See "주차 칸 아이콘 ·
+2026-12-25" in `DESIGN.md`.
 
-Regenerate with the existing browser QA tooling (no runtime dependency):
+Regenerate and check from the repository root:
 
 ```sh
-PLAYWRIGHT_MODULE=/path/to/playwright node ios/Runner/LauncherIconSources/generate.cjs --default-only
-python3 assets/launcher/generate_floor_icons.py
+PLAYWRIGHT_DIR=/path/to/playwright node assets/launcher/generate.cjs
 python3 ios/Runner/LauncherIconSources/check.py
 ```
 
-The default generator also updates the Android default raster and web icons.
-Omit `--default-only` only when intentionally regenerating the compatibility
-variants. The floor generator owns F1–F5/B1–B6 assets for both mobile platforms.
+`generate.cjs` renders and validates everything first, then writes the iPhone and
+iPad sets, the Android legacy, adaptive foreground and monochrome layers, the web
+icons, the in-app mark, the SVG sources and `assets/launcher/manifest.json`. The
+SVGs name Noto Sans KR without embedding it, so view the PNGs for the final look.
+The adaptive icon XML is maintained by hand.
+
+`check.py` needs only Python. It compares every icon with the SHA-256 in the
+manifest, rejects unlisted icons, and tests catalog sizes, opaque iOS RGB, and the
+roof, windscreen and floor label of the Android layers.
+
+The files here belong to earlier designs. `generate.cjs` in this folder draws the
+old pin and stops unless given `--legacy-pin`, which overwrites the current icons.
+The eight colour sets (`AppIconBlack` … `AppIconWhite`) remain for compatibility
+only; the current generator does not touch them.
 
 Xcode's `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` is configured in all three
 Runner configurations. Xcode generates `CFBundleIcons` and iPad entries; those

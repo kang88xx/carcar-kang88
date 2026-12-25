@@ -1,21 +1,30 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'models.dart';
+import 'native_bridge.dart' show AppleCredential;
+import 'account_deletion.dart';
+export 'account_deletion.dart';
+
+/// How much of the history a load brings to the device.
+const recordHistoryLimit = 200;
 
 abstract class ParkingRepository {
   bool get isDemo;
   String get userId;
+
+  /// Suggested display name from the sign-in account, or null.
+  String? get accountName;
   Map<String, dynamic>? widgetSession(Vehicle vehicle);
   Future<List<Vehicle>> vehicles();
   Future<List<ParkingRecord>> records(String vehicleId);
   Future<List<FamilyMember>> members(String vehicleId);
   Future<String> profileName();
   Future<void> updateProfileName(String name);
-  Future<bool> isPlateAvailable(String plate);
   Future<String> createVehicle(
     String apartment,
     String plate,
@@ -34,7 +43,11 @@ abstract class ParkingRepository {
     List<String> floors,
     List<String> zones,
   );
-  Future<void> deleteAccount();
+  Future<void> deleteAccount({
+    Future<AppleCredential?> Function()? reauthenticateApple,
+    Future<bool> Function(AppleDisconnectFailure failure)?
+    confirmManualAppleDisconnect,
+  });
   Future<void> signOut();
   void watch(void Function() onChange);
   Future<void> dispose();
@@ -50,6 +63,14 @@ class SupabaseParkingRepository implements ParkingRepository {
   bool get isDemo => false;
   @override
   String get userId => _userId;
+  @override
+  String? get accountName {
+    final user = client.auth.currentUser;
+    if (user?.id != _userId) return null;
+    return accountDisplayName(user) ??
+        (_appleNameUser == _userId ? _appleName : null);
+  }
+
   @override
   Map<String, dynamic>? widgetSession(Vehicle vehicle) {
     final session = client.auth.currentSession;
@@ -91,7 +112,7 @@ class SupabaseParkingRepository implements ParkingRepository {
               .eq('vehicle_id', vehicleId)
               .order('created_at', ascending: false)
               .order('id', ascending: false)
-              .limit(200))
+              .limit(recordHistoryLimit))
           .map(ParkingRecord.fromJson)
           .toList();
   @override
@@ -110,26 +131,6 @@ class SupabaseParkingRepository implements ParkingRepository {
     if (client.auth.currentUser?.id != _userId) {
       throw const AppException('로그인 상태가 변경되었어요. 다시 로그인해 주세요.');
     }
-  }
-
-  @override
-  Future<bool> isPlateAvailable(String plate) async {
-    _requireSameUser();
-    final result = await client.rpc(
-      'check_vehicle_plate',
-      params: {'p_plate_number': plate},
-    );
-    if (result is! Map || result['ok'] != true) {
-      throw AppException(
-        result is Map && result['error'] == 'rate_limited'
-            ? '확인 요청이 많아요. 잠시 후 다시 시도해 주세요.'
-            : '차량번호를 확인해 주세요.',
-      );
-    }
-    if (result['available'] is! bool) {
-      throw const AppException('차량번호 확인 결과를 읽지 못했어요. 다시 시도해 주세요.');
-    }
-    return result['available'] as bool;
   }
 
   @override
@@ -188,13 +189,19 @@ class SupabaseParkingRepository implements ParkingRepository {
   ) async => ParkingRecord.fromJson(
     Map<String, dynamic>.from(
       await client.rpc(
-            'create_parking_record_and_set_latest',
+            draft.locationLabel.isNotEmpty
+                ? 'create_labeled_parking_record'
+                : 'create_parking_record_and_set_latest',
             params: {
               'p_vehicle_id': vehicleId,
-              'p_floor': draft.floor,
-              'p_zone': draft.zone,
-              'p_spot': draft.spot.trim(),
-              'p_note': draft.note.trim(),
+              if (draft.locationLabel.isNotEmpty)
+                'p_location_label': draft.locationLabel
+              else ...{
+                'p_floor': draft.floor,
+                'p_zone': draft.zone,
+                'p_spot': draft.spot.trim(),
+                'p_note': draft.note.trim(),
+              },
               'p_idempotency_key': key,
             },
           )
@@ -227,13 +234,11 @@ class SupabaseParkingRepository implements ParkingRepository {
           as Map,
     );
     if (result['ok'] != true) {
-      throw AppException(
-        result['error'] == 'rate_limited'
-            ? '시도가 많아 잠시 제한되었어요. 10분 뒤 다시 시도해 주세요.'
-            : result['error'] == 'already_has_vehicle'
-            ? '이미 연결된 차량이 있어요. 한 계정에는 차량 한 대만 등록할 수 있어요.'
-            : '유효하지 않거나 만료된 초대예요. 새 초대를 요청해 주세요.',
-      );
+      throw result['error'] == 'rate_limited'
+          ? const AppException('시도가 많아 잠시 제한되었어요. 10분 뒤 다시 시도해 주세요.')
+          : result['error'] == 'already_has_vehicle'
+          ? const AppException('이미 연결된 차량이 있어요. 한 계정에는 차량 한 대만 등록할 수 있어요.')
+          : const InvalidInviteException();
     }
     return result['vehicle_id'] as String;
   }
@@ -278,13 +283,134 @@ class SupabaseParkingRepository implements ParkingRepository {
   }
 
   @override
-  Future<void> deleteAccount() async {
-    await client.rpc('delete_my_account');
-    await client.auth.signOut(scope: SignOutScope.local);
+  Future<void> deleteAccount({
+    Future<AppleCredential?> Function()? reauthenticateApple,
+    Future<bool> Function(AppleDisconnectFailure failure)?
+    confirmManualAppleDisconnect,
+  }) async {
+    _requireSameUser();
+    final session = client.auth.currentSession;
+    if (session == null || session.accessToken.isEmpty || session.isExpired) {
+      throw const AppleDisconnectFailure('session_invalid');
+    }
+    final bearer = 'Bearer ${session.accessToken}';
+    var invalidated = false;
+    final subscription = client.auth.onAuthStateChange.listen(
+      (state) {
+        if (state.session?.user.id != _userId ||
+            state.event == AuthChangeEvent.signedOut ||
+            (state.event == AuthChangeEvent.signedIn &&
+                !identical(state.session, session))) {
+          invalidated = true;
+        }
+      },
+      onError: (Object _) {
+        invalidated = true;
+      },
+    );
+    void requireCurrent() {
+      if (invalidated || client.auth.currentUser?.id != _userId) {
+        throw const AppleDisconnectFailure('session_invalid');
+      }
+    }
+
+    try {
+      final user = (await client.auth.getUser(session.accessToken)).user;
+      requireCurrent();
+      if (user == null || user.id != _userId) {
+        throw const AppleDisconnectFailure('session_invalid');
+      }
+      final identities = user.identities;
+      if (identities == null) {
+        throw const AppleDisconnectFailure('apple_verification_failed');
+      }
+      final usesApple = identities.any((i) => i.provider == 'apple');
+      if (usesApple) {
+        AppleDisconnectFailure? failure;
+        if (reauthenticateApple == null) {
+          failure = const AppleDisconnectFailure('apple_unavailable');
+        } else {
+          AppleCredential? credential;
+          try {
+            credential = await reauthenticateApple();
+          } on PlatformException catch (error) {
+            requireCurrent();
+            if (!const {
+              'apple_sign_in_unavailable',
+              'apple_sign_in_failed',
+              'unsupported',
+            }.contains(error.code)) {
+              rethrow;
+            }
+            failure = const AppleDisconnectFailure('apple_unavailable');
+          }
+          requireCurrent();
+          if (failure == null && credential == null) {
+            throw const AccountDeletionCancelled();
+          }
+          if (credential != null) {
+            try {
+              final response = await client.functions.invoke(
+                'apple-disconnect',
+                headers: {'Authorization': bearer},
+                body: {
+                  'authorizationCode': credential.authorizationCode,
+                  'rawNonce': credential.rawNonce,
+                },
+              );
+              if (response.data is! Map || response.data['ok'] != true) {
+                failure = const AppleDisconnectFailure(
+                  'apple_verification_failed',
+                );
+              }
+            } on FunctionException catch (error) {
+              final details = error.details;
+              failure = AppleDisconnectFailure(
+                error.status == 401
+                    ? 'session_invalid'
+                    : details is Map && details['error'] is String
+                    ? details['error'] as String
+                    : 'apple_unavailable',
+              );
+            } on Object {
+              failure = const AppleDisconnectFailure('apple_unavailable');
+            }
+            requireCurrent();
+          }
+        }
+        if (failure != null) {
+          if (!failure.allowsManualDisconnect ||
+              confirmManualAppleDisconnect == null) {
+            throw failure;
+          }
+          final confirmed = await confirmManualAppleDisconnect(failure);
+          requireCurrent();
+          if (!confirmed) throw const AccountDeletionCancelled();
+        }
+      }
+      requireCurrent();
+      // A request already in flight may finish after switching accounts, but its
+      // bearer must always belong to the account that requested deletion.
+      await client.rpc('delete_my_account').setHeader('Authorization', bearer);
+      if (!invalidated && client.auth.currentUser?.id == _userId) {
+        try {
+          // GoTrue removes this session synchronously before its first await.
+          await client.auth.signOut(scope: SignOutScope.local);
+        } on Object {
+          // The server confirmed deletion. Network cleanup cannot undo it.
+        }
+      }
+    } finally {
+      await subscription.cancel();
+    }
   }
 
   @override
-  Future<void> signOut() => client.auth.signOut();
+  Future<void> signOut() {
+    _requireSameUser();
+    return client.auth.signOut();
+  }
+
   @override
   void watch(void Function() onChange) {
     _channel = client
@@ -324,6 +450,8 @@ class DemoParkingRepository implements ParkingRepository {
   bool get isDemo => true;
   @override
   String get userId => 'demo-me';
+  @override
+  String? get accountName => null;
   @override
   Map<String, dynamic>? widgetSession(Vehicle vehicle) => null;
   late List<Vehicle> _vehicles;
@@ -456,13 +584,6 @@ class DemoParkingRepository implements ParkingRepository {
   }
 
   @override
-  Future<bool> isPlateAvailable(String plate) async => !_vehicles.any(
-    (v) =>
-        v.plate.replaceAll(RegExp(r'[\s-]'), '').toUpperCase() ==
-        plate.replaceAll(RegExp(r'[\s-]'), '').toUpperCase(),
-  );
-
-  @override
   Future<String> createVehicle(
     String apartment,
     String plate,
@@ -493,12 +614,15 @@ class DemoParkingRepository implements ParkingRepository {
     String key,
   ) async {
     if (_saved.containsKey(key)) return _saved[key]!;
-    final vehicle = _vehicles.firstWhere((v) => v.id == vehicleId);
-    final error = draft.validate(vehicle);
+    if (!_vehicles.any((v) => v.id == vehicleId)) {
+      throw const AppException('차량을 찾을 수 없어요.');
+    }
+    final error = draft.validate();
     if (error != null) throw AppException(error);
     final record = ParkingRecord(
       id: const Uuid().v4(),
       vehicleId: vehicleId,
+      locationLabel: draft.locationLabel,
       floor: draft.floor,
       zone: draft.zone,
       spot: draft.spot.trim(),
@@ -563,7 +687,11 @@ class DemoParkingRepository implements ParkingRepository {
   }
 
   @override
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({
+    Future<AppleCredential?> Function()? reauthenticateApple,
+    Future<bool> Function(AppleDisconnectFailure failure)?
+    confirmManualAppleDisconnect,
+  }) async {
     final removed = await preferences.remove(storageKey);
     if (!removed) {
       throw const AppException('체험 데이터를 지우지 못했어요. 다시 시도해 주세요.');
@@ -589,6 +717,13 @@ class AppException implements Exception {
   String toString() => message;
 }
 
+/// The server refused the invitation itself: already used, expired or unknown.
+/// Retrying the same invitation cannot succeed.
+class InvalidInviteException extends AppException {
+  const InvalidInviteException()
+    : super('이미 사용했거나 24시간이 지난 초대예요. 가족에게 새 초대를 받아 주세요.');
+}
+
 String validatedProfileName(String name) {
   final trimmed = name.trim();
   if (trimmed.isEmpty || trimmed.runes.length > 40) {
@@ -597,20 +732,67 @@ String validatedProfileName(String name) {
   return trimmed;
 }
 
+/// The name the sign-in provider stored for this account (Google does, Apple
+/// does not), cut to the profile name limit. Only ever a suggestion the user
+/// can edit; null when there is none.
+String? accountDisplayName(User? user) {
+  for (final key in const ['full_name', 'name']) {
+    final value = user?.userMetadata?[key];
+    if (value is String && value.trim().isNotEmpty) {
+      return String.fromCharCodes(value.trim().runes.take(40)).trim();
+    }
+  }
+  return null;
+}
+
+// Apple shares the name only at the first authorization. It lives in memory
+// for this app run and this account only; never persist or log it.
+String? _appleNameUser, _appleName;
+void rememberAppleName(String userId, String? fullName) {
+  final name = fullName?.trim() ?? '';
+  if (name.isEmpty) return;
+  _appleNameUser = userId;
+  _appleName = String.fromCharCodes(name.runes.take(40)).trim();
+}
+
+/// The server rejected the plate itself (wrong format or already registered),
+/// so the message belongs next to the plate field.
+bool isPlateError(Object error) =>
+    error is PostgrestException &&
+    (error.message.contains('plate_already_registered') ||
+        error.message.contains('invalid_plate'));
+
+/// Ends a change the server does not answer, so the sheet waiting for it can be
+/// closed or tried again.
+Future<T> answeredWithin<T>(Duration limit, Future<T> request) async {
+  try {
+    return await request.timeout(limit);
+  } on TimeoutException {
+    throw const AppException('응답이 늦어지고 있어요. 연결을 확인하고 다시 시도해 주세요.');
+  }
+}
+
+const connectionProblem = '연결이 불안정해요. 다시 시도해 주세요.';
+
+/// A 5xx answer, or the PostgREST and database codes that are sent with one.
+final _serverFailure = RegExp(r'^(5\d\d|PGRST00\d|(08|53|57|58|XX)\w{3})$');
+
 String friendlyError(Object error) {
   if (error is AppException) return error.message;
-  if (error is AuthException) {
-    if (error.code == 'invalid_credentials') return '이메일 또는 비밀번호를 확인해 주세요.';
-    if (error.code == 'email_not_confirmed') return '이메일의 가입 확인 링크를 먼저 눌러 주세요.';
-    if (error.statusCode == '429') return '요청이 많아요. 잠시 후 다시 시도해 주세요.';
-    return '로그인 요청을 완료하지 못했어요. 입력 내용과 연결을 확인해 주세요.';
-  }
+  if (error is AppleDisconnectFailure) return error.message;
+  // A session renewal that could not reach the server is a connection
+  // problem, not a sign-in the user has to repeat.
+  if (error is AuthRetryableFetchException) return connectionProblem;
+  if (error is AuthException) return '로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.';
   if (error is PostgrestException) {
     if (error.message.contains('already_has_vehicle')) {
       return '이미 연결된 차량이 있어요. 계정마다 차량 한 대만 사용할 수 있어요.';
     }
     if (error.message.contains('plate_already_registered')) {
       return '이미 등록된 차량번호예요. 처음 등록한 가족에게 초대 링크나 코드를 받아 주세요.';
+    }
+    if (error.message.contains('invalid_plate')) {
+      return '차량 번호를 확인해 주세요. 예: 123가 4567';
     }
     if (error.code == '42501' ||
         error.message.contains('not_member') ||
@@ -620,6 +802,13 @@ String friendlyError(Object error) {
     if (error.code == '22023' || error.code == '23514') {
       return '입력한 내용이 허용된 형식인지 확인해 주세요.';
     }
+    if (error.code == 'PGRST303') return '로그인이 만료됐어요. 다시 로그인해 주세요.';
+    if (_serverFailure.hasMatch(error.code ?? '')) {
+      return '서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+    }
   }
-  return '연결이 원활하지 않아요. 입력한 내용은 유지되니 다시 시도해 주세요.';
+  if (error is PlatformException && error.code.startsWith('apple_')) {
+    return 'Apple 로그인을 완료하지 못했어요. 다시 시도해 주세요.';
+  }
+  return connectionProblem;
 }

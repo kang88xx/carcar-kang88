@@ -249,7 +249,6 @@ void main() {
             expect(scrollable.position.pixels, beforePixels);
           }
           expect(find.byTooltip('최신 위치 새로고침').hitTestable(), findsOneWidget);
-          expect(find.byTooltip('설정 열기').hitTestable(), findsOneWidget);
           await saveCapture(
             tester,
             key,
@@ -315,6 +314,8 @@ void main() {
         expect(recordLine, isNotEmpty);
         expect(recordLine.map((box) => box.top).toSet(), hasLength(1));
         await tester.tap(record);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('층·구역으로 입력'));
         await tester.pumpAndSettle();
         expect(find.text('지상'), findsOneWidget);
         expect(find.text('지하'), findsOneWidget);

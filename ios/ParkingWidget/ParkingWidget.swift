@@ -29,13 +29,14 @@ private struct ParkingProvider: TimelineProvider {
 }
 
 private enum WidgetPalette {
-    static let ink = Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)
-    static let highlight = Color(red: 219 / 255, green: 234 / 255, blue: 254 / 255)
-    static let mist = Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255)
+    static let ink = Color(red: 20 / 255, green: 45 / 255, blue: 80 / 255)
+    static let highlight = Color(red: 220 / 255, green: 230 / 255, blue: 251 / 255)
+    static let mist = Color(red: 195 / 255, green: 206 / 255, blue: 226 / 255)
 }
 
 private struct ParkingWidgetView: View {
     let entry: ParkingEntry
+    private var freeform: String { value("locationLabel") }
     private var floor: String { value("floor") }
     private var zone: String { value("zone") }
     private var spot: String { value("spot") }
@@ -47,7 +48,7 @@ private struct ParkingWidgetView: View {
     }
 
     private var recordTime: String {
-        guard !floor.isEmpty else { return entry.isDemo ? "체험 · 기록 없음" : "주차 기록 없음" }
+        guard !floor.isEmpty || !freeform.isEmpty else { return entry.isDemo ? "체험 · 기록 없음" : "주차 기록 없음" }
         let prefix = entry.isDemo ? "체험 · " : ""
         guard let raw = entry.snapshot["updatedAt"], !raw.isEmpty else { return prefix + "기록 시각 확인 필요" }
         let parser = ISO8601DateFormatter()
@@ -81,13 +82,19 @@ private struct ParkingWidgetView: View {
                 Image(systemName: "clock").accessibilityHidden(true)
                 Text(recordTime).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .font(.system(size: 10.5))
+            .font(.system(size: 12))
             .foregroundStyle(WidgetPalette.mist)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(recordTime)
             .privacySensitive()
 
-            if floor.isEmpty {
+            if !freeform.isEmpty {
+                Text(freeform)
+                    .font(.system(size: 25, weight: .bold, design: .rounded))
+                    .lineLimit(3).minimumScaleFactor(0.65)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .privacySensitive()
+            } else if floor.isEmpty {
                 Text("위치를 기록해 주세요")
                     .font(.system(size: 19, weight: .bold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -130,7 +137,7 @@ private struct ParkingWidgetView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("주차 기록")
-            .accessibilityHint("앱에서 주차 위치 입력 화면을 엽니다")
+            .accessibilityHint("앱에서 표지판을 촬영합니다")
         }
         .foregroundStyle(.white)
         .padding(12)
@@ -145,7 +152,7 @@ struct ParkingHomeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ParkingProvider()) { ParkingWidgetView(entry: $0) }
             .configurationDisplayName("마지막 주차 위치")
-            .description("정사각형 위젯에서 위치를 확인하고, 주차 기록을 눌러 앱에서 입력해요.")
+            .description("마지막 주차 위치를 확인하고, 주차 기록을 눌러 표지판을 촬영해요.")
             .supportedFamilies([.systemSmall])
             .contentMarginsDisabled()
     }
@@ -161,7 +168,7 @@ struct ParkingLiveWidget: Widget {
                     .font(.title3)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(context.state.floor) · \(context.state.zone) \(context.state.spot)")
+                    Text(context.state.locationLabel ?? "\(context.state.floor) · \(context.state.zone) \(context.state.spot)")
                         .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .privacySensitive()
@@ -182,7 +189,7 @@ struct ParkingLiveWidget: Widget {
             }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .foregroundStyle(ink)
-                .activityBackgroundTint(Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255))
+                .activityBackgroundTint(Color(red: 245 / 255, green: 243 / 255, blue: 236 / 255))
                 .activitySystemActionForegroundColor(ink)
                 .widgetURL(URL(string: "carcar://home"))
         } dynamicIsland: { context in
@@ -197,13 +204,13 @@ struct ParkingLiveWidget: Widget {
                     StopFindingButton(activityID: context.activityID, tint: .white)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.isStale ? "앱에서 최신 위치 확인" : "\(context.state.zone) 구역 · \(context.state.spot)")
+                    Text(context.isStale ? "앱에서 최신 위치 확인" : (context.state.locationLabel ?? "\(context.state.zone) 구역 · \(context.state.spot)"))
                         .lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
                     Image(systemName: "car.fill").accessibilityHidden(true)
-                    Text(context.state.floor).bold().lineLimit(1).minimumScaleFactor(0.7)
+                    Text(context.state.locationLabel ?? context.state.floor).bold().lineLimit(1).minimumScaleFactor(0.7)
                 }.privacySensitive()
             }
               compactTrailing: { EmptyView() }

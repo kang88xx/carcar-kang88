@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
@@ -18,6 +19,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.hypot
 
 class MainActivity : FlutterActivity() {
     private var permissionResult: MethodChannel.Result? = null
@@ -66,10 +68,21 @@ class MainActivity : FlutterActivity() {
                             val image = InputImage.fromFilePath(this, Uri.fromFile(File(path)))
                             val recognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
                             recognizer.process(image)
-                                .addOnSuccessListener { result.success(it.text) }
+                                .addOnSuccessListener { text ->
+                                    // Each line with its place in the upright photo, as
+                                    // fractions from the top-left corner, so the app can
+                                    // tell the sign from small print.
+                                    val sideways = image.rotationDegrees % 180 != 0
+                                    val width = (if (sideways) image.height else image.width).toDouble()
+                                    val height = (if (sideways) image.width else image.height).toDouble()
+                                    result.success(text.textBlocks.flatMap { it.lines }.map { line ->
+                                        lineMap(line, width, height)
+                                    })
+                                }
                                 .addOnFailureListener { result.error("ocr_failed", "글자를 읽지 못했어요. 직접 입력해 주세요.", null) }
                                 .addOnCompleteListener { recognizer.close() }
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
+                            // OutOfMemoryError on a large photo must reach Dart as an error.
                             result.error("image_invalid", "사진을 열지 못했어요.", null)
                         }
                     }
@@ -129,6 +142,32 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // The place of a line as fractions of the upright photo. A tilted line's
+    // bounding box is taller than its text, so the side lengths of its corners
+    // are used when there are four, centred where the bounding box is.
+    private fun lineMap(line: Text.Line, width: Double, height: Double): Map<String, Any> {
+        val box = line.boundingBox ?: return mapOf("text" to line.text)
+        var across = box.width().toDouble()
+        var down = box.height().toDouble()
+        val corners = line.cornerPoints
+        if (corners != null && corners.size == 4) {
+            // Clockwise from the top-left corner of the text.
+            fun side(a: Int, b: Int) = hypot(
+                (corners[a].x - corners[b].x).toDouble(),
+                (corners[a].y - corners[b].y).toDouble(),
+            )
+            across = (side(0, 1) + side(3, 2)) / 2
+            down = (side(0, 3) + side(1, 2)) / 2
+        }
+        return mapOf(
+            "text" to line.text,
+            "left" to (box.exactCenterX() - across / 2) / width,
+            "top" to (box.exactCenterY() - down / 2) / height,
+            "width" to across / width,
+            "height" to down / height,
+        )
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 410) {
@@ -165,7 +204,7 @@ class MainActivity : FlutterActivity() {
         val builder = Notification.Builder(this, "carcar_finding")
         builder.setSmallIcon(R.drawable.ic_parking_notification)
             .setContentTitle("${snapshot.optString("vehicleName", "우리 차")} 찾기")
-            .setContentText("${snapshot.optString("floor")} · ${snapshot.optString("zone")} ${snapshot.optString("spot")}".trim())
+            .setContentText(snapshot.optString("locationLabel").ifEmpty { "${snapshot.optString("floor")} · ${snapshot.optString("zone")} ${snapshot.optString("spot")}".trim() })
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(null, "표시 종료", stop).build())
@@ -181,6 +220,9 @@ class MainActivity : FlutterActivity() {
             listOf("vehicleName", "floor", "zone", "spot", "updatedAt", "userId", "vehicleId").forEach { key ->
                 result.put(key, (args[key] as? String ?: "").take(100))
             }
+            val label = args["locationLabel"] as? String ?: ""
+            val count = Character.codePointCount(label, 0, label.length).coerceAtMost(80)
+            result.put("locationLabel", label.take(Character.offsetByCodePoints(label, 0, count)))
             result.put("isDemo", args["isDemo"] == true)
             return result
         }

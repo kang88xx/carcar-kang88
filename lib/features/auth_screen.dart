@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app/theme.dart';
+import '../core/native_bridge.dart';
 import '../core/repository.dart';
 import '../shared/components.dart';
 
@@ -18,23 +21,130 @@ class AuthScreen extends StatefulWidget {
     this.startupError,
     this.startupNotice,
     this.onGoogleSignIn,
+    this.onAppleSignIn,
+    this.createAppleAuth,
+    this.hasDemoRecords = false,
   });
   final SupabaseClient? client;
+
+  /// A demo was started before and its records are still on this device.
+  final bool hasDemoRecords;
   final Future<void> Function() onDemo;
   final Future<bool> Function()? onGoogleSignIn;
+  final Future<AppleCredential?> Function()? onAppleSignIn;
+  final GoTrueClient Function()? createAppleAuth;
   final String? startupError, startupNotice;
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  bool _busy = false;
+  // The sign-in the user started; only that button shows progress.
+  OAuthProvider? _signingIn;
+  bool get _busy => _signingIn != null;
   String? _error, _notice;
+  int _authVersion = 0;
+  StreamSubscription<AuthState>? _authSubscription;
+
+  void _watchAuth() {
+    if (widget.createAppleAuth == null) return;
+    _authSubscription = widget.client?.auth.onAuthStateChange.listen(
+      (_) => _authVersion++,
+      onError: (Object _) => _authVersion++,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _watchAuth();
+  }
+
+  @override
+  void didUpdateWidget(covariant AuthScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.client, widget.client)) {
+      _authVersion++;
+      _signingIn = null;
+      unawaited(_authSubscription?.cancel());
+      _watchAuth();
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _apple() async {
+    final client = widget.client;
+    if (_busy || client == null || client.auth.currentUser != null) return;
+    setState(() {
+      _signingIn = OAuthProvider.apple;
+      _error = null;
+      _notice = null;
+    });
+    final authVersion = _authVersion;
+    GoTrueClient? exchange;
+    try {
+      final credential =
+          await (widget.onAppleSignIn?.call() ??
+              NativeBridge.signInWithApple());
+      if (credential == null ||
+          !mounted ||
+          !identical(client, widget.client) ||
+          authVersion != _authVersion ||
+          client.auth.currentUser != null) {
+        return;
+      }
+      final factory = widget.createAppleAuth;
+      if (factory == null) throw const AppException('Apple 로그인 설정을 확인해 주세요.');
+      exchange = factory();
+      final response = await exchange.signInWithIdToken(
+        provider: OAuthProvider.apple,
+        idToken: credential.identityToken,
+        nonce: credential.rawNonce,
+      );
+      if (!mounted ||
+          !identical(client, widget.client) ||
+          authVersion != _authVersion ||
+          client.auth.currentUser != null) {
+        return;
+      }
+      final session = response.session;
+      if (session == null ||
+          response.user?.id != session.user.id ||
+          session.refreshToken == null ||
+          session.refreshToken!.isEmpty ||
+          session.expiresAt == null ||
+          session.expiresAt! <=
+              DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) {
+        throw const AppException('Apple 로그인을 확인하지 못했어요. 다시 시도해 주세요.');
+      }
+      // Kept in memory only, as a first name for an account without a profile.
+      rememberAppleName(session.user.id, credential.fullName);
+      // For a fresh session recoverSession applies synchronously before its
+      // first await. Never feed it an expired token that could trigger refresh.
+      await client.auth.recoverSession(jsonEncode(session.toJson()));
+      // The shared auth listener opens the signed-in app. Existing profile names
+      // stay user-controlled; a missing Apple name never overwrites them.
+    } on Object catch (error) {
+      if (mounted && identical(client, widget.client)) {
+        setState(() => _error = friendlyError(error));
+      }
+    } finally {
+      exchange?.dispose();
+      if (mounted && identical(client, widget.client)) {
+        setState(() => _signingIn = null);
+      }
+    }
+  }
 
   Future<void> _google() async {
     if (_busy || widget.client == null) return;
     setState(() {
-      _busy = true;
+      _signingIn = OAuthProvider.google;
       _error = null;
       _notice = null;
     });
@@ -53,13 +163,25 @@ class _AuthScreenState extends State<AuthScreen> {
       }
       if (mounted) {
         setState(
-          () => _notice = 'Google에서 로그인하면 차자리로 돌아와요. 취소했다면 다시 시작할 수 있어요.',
+          () => _notice = 'Google에서 로그인하면 주디로 돌아와요. 취소했다면 다시 시작할 수 있어요.',
         );
       }
     } on Object catch (error) {
       if (mounted) setState(() => _error = friendlyError(error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _signingIn = null);
+    }
+  }
+
+  Future<void> _demo() async {
+    setState(() {
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await widget.onDemo();
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = friendlyError(error));
     }
   }
 
@@ -87,7 +209,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _intro(),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 24),
                         _formPanel(),
                       ],
                     ),
@@ -97,151 +219,168 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     ),
   );
-  Widget _intro() => LayoutBuilder(
-    builder: (context, constraints) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Brand(large: true),
-        const SizedBox(height: 36),
-        MediaQuery.withClampedTextScaling(
-          maxScaleFactor: headlineMaxTextScale,
-          child: Text(
-            '우리 차,\n어디에 주차했더라?',
-            style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-              fontSize: constraints.maxWidth < 312 ? 28 : 36,
+
+  /// Stops growing early, so large text still finds a way to sign in.
+  Widget _intro() => MediaQuery.withClampedTextScaling(
+    maxScaleFactor: headlineMaxTextScale,
+    child: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Brand(large: true),
+          const SizedBox(height: 24),
+          // Shrinks instead of breaking inside a word.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '우리 차,\n어디에 주차했더라?',
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                fontSize: constraints.maxWidth < 312 ? 28 : 36,
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          '한 번 기록하면, 온 가족이 알아요.\n복잡한 지하 주차장에서도 헤매지 않도록.',
-          style: TextStyle(color: Palette.muted, fontSize: 16, height: 1.7),
-        ),
-        const SizedBox(height: 26),
-        Surface(
-          color: Palette.tint,
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 18,
-            runSpacing: 8,
-            children: [
-              const Text(
-                'B2',
-                style: TextStyle(
-                  fontSize: 52,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                  letterSpacing: -2.5,
-                  color: Palette.ink,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'C 구역 · 24번',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.5,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '이렇게 간단하게 기억해요.',
-                      style: TextStyle(
-                        color: Palette.ink.withValues(alpha: .78),
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          const SizedBox(height: 14),
+          const KeepAllText(
+            '한 번 기록하면, 온 가족이 알아요.',
+            style: TextStyle(color: Palette.muted, fontSize: 16, height: 1.7),
           ),
-        ),
-      ],
+          const SizedBox(height: 18),
+          // The same sign the home screen shows after the first record.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: const ColoredBox(
+              color: Palette.ink,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, 10, 22, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'B2 C24',
+                          style: TextStyle(
+                            fontSize: 40,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            letterSpacing: -1.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                        DefaultTextStyle(
+                          style: TextStyle(
+                            fontFamily: 'NotoSansKR',
+                            fontSize: 13,
+                            height: 1.5,
+                            color: Palette.onInkMuted,
+                          ),
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              Text('예시'),
+                              Text('오늘 18:40'),
+                              Text('엄마님 기록'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(22, 0, 22, 10),
+                    child: HazardStripe(height: 5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     ),
   );
   Widget _formPanel() => Surface(
     padding: const EdgeInsets.all(24),
-    radius: 28,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          widget.client == null ? '차자리를 먼저 만나보세요' : '우리 가족의 차 한 대',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          widget.client == null
-              ? '가입 없이 화면과 주차 기록을 체험할 수 있어요.'
-              : 'Google로 시작하고, 차량을 등록하거나 가족의 초대를 받아요.',
-          style: const TextStyle(color: Palette.muted, height: 1.6),
-        ),
-        const SizedBox(height: 22),
+        if (widget.client == null) ...[
+          Text('주디를 먼저 만나보세요', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          const KeepAllText(
+            '가입 없이 화면과 주차 기록을 체험할 수 있어요.',
+            style: TextStyle(color: Palette.muted, height: 1.6),
+          ),
+          const SizedBox(height: 22),
+        ],
         if (widget.startupError != null)
           StatusNotice(widget.startupError!, error: true),
         if (widget.startupNotice != null) StatusNotice(widget.startupNotice!),
         if (_error != null) StatusNotice(_error!, error: true),
         if (_notice != null) StatusNotice(_notice!),
         if (widget.client != null) ...[
+          if (NativeBridge.supportsAppleSignIn) ...[
+            FilledButton.icon(
+              onPressed: _busy ? null : _apple,
+              icon: _signingIn == OAuthProvider.apple
+                  ? _progress
+                  : const Icon(Icons.apple, size: 24),
+              // Shrinks instead of wrapping on a narrow screen with large text.
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Apple로 계속하기'),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.black,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 56),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           OutlinedButton.icon(
             onPressed: _busy ? null : _google,
-            icon: _busy
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+            icon: _signingIn == OAuthProvider.google
+                ? _progress
                 : Image.asset(
                     'assets/brand/google-g.png',
                     width: 20,
                     height: 20,
                   ),
-            label: const Text('Google로 계속하기'),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Google로 계속하기'),
+            ),
             style: OutlinedButton.styleFrom(minimumSize: const Size(48, 56)),
           ),
           const SizedBox(height: 12),
-          const Text(
-            '별도의 차자리 비밀번호나 인증 문자는 필요 없어요.',
-            style: TextStyle(fontSize: 12, color: Palette.muted, height: 1.6),
+          TextButton(
+            onPressed: _busy ? null : _demo,
+            child: Text(widget.hasDemoRecords ? '이어서 체험하기' : '가입 없이 먼저 둘러보기'),
           ),
-          const SizedBox(height: 16),
-          const Divider(),
-          const SizedBox(height: 8),
+        ] else ...[
+          BusyButton(
+            label: widget.hasDemoRecords ? '이어서 체험하기' : '체험 시작하기',
+            icon: Icons.arrow_forward_rounded,
+            onPressed: _demo,
+          ),
+          const SizedBox(height: 12),
+          const KeepAllText(
+            '체험 기록은 이 기기에만 저장돼요.\n실제 가족 공유는 로그인 후 사용할 수 있어요.',
+            textAlign: TextAlign.center,
+            style: AppText.caption,
+          ),
         ],
-        widget.client == null
-            ? BusyButton(
-                label: '체험 시작하기',
-                icon: Icons.arrow_forward_rounded,
-                onPressed: widget.onDemo,
-              )
-            : TextButton(
-                onPressed: _busy ? null : widget.onDemo,
-                child: const Text('가입 없이 먼저 둘러보기'),
-              ),
-        const SizedBox(height: 12),
-        Text(
-          widget.client == null
-              ? '체험 기록은 이 기기에만 저장돼요.\n실제 가족 공유는 Google 로그인 후 사용할 수 있어요.'
-              : '체험 기록은 이 기기에만 저장돼요.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Palette.muted,
-            fontSize: 12,
-            height: 1.7,
-          ),
-        ),
       ],
     ),
   );
 }
+
+const _progress = SizedBox(
+  width: 20,
+  height: 20,
+  child: CircularProgressIndicator(strokeWidth: 2),
+);
 
 class PasswordRecoveryScreen extends StatefulWidget {
   const PasswordRecoveryScreen({
@@ -343,7 +482,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 8),
-                      const Text('앞으로 로그인할 때 사용할 비밀번호를 정해 주세요.'),
+                      const KeepAllText('앞으로 로그인할 때 사용할 비밀번호를 정해 주세요.'),
                       const SizedBox(height: 24),
                       if (_error != null) StatusNotice(_error!, error: true),
                       if (_changed)

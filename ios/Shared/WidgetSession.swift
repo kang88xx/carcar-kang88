@@ -134,13 +134,22 @@ enum WidgetSession {
 
 // All callers hold WidgetSession.locked; older app reads cannot overwrite widget writes.
 enum WidgetSnapshots {
-    static func timestamp(_ value: Any?) -> Date? {
+    // Foundation's ISO8601DateFormatter drops precision after milliseconds.
+    // Compare the server's full microseconds so delayed reads cannot win ties.
+    static func timestampMicros(_ value: Any?) -> Int64? {
         guard let text = value as? String else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = parser.date(from: text) { return date }
-        parser.formatOptions = [.withInternetDateTime]
-        return parser.date(from: text)
+        var wholeSeconds = text
+        var micros: Int64 = 0
+        if let dot = text.firstIndex(of: ".") {
+            let digits = text[text.index(after: dot)...].prefix { $0 >= "0" && $0 <= "9" }
+            let significant = digits.prefix(6)
+            guard let fraction = Int64(significant) else { return nil }
+            micros = fraction
+            for _ in significant.count..<6 { micros *= 10 }
+            wholeSeconds.removeSubrange(dot..<digits.endIndex)
+        }
+        guard let seconds = ISO8601DateFormatter().date(from: wholeSeconds) else { return nil }
+        return Int64(seconds.timeIntervalSince1970) * 1_000_000 + micros
     }
     static func merge(_ incoming: [String: Any]) throws {
         if let auth = try WidgetSession.read() {
@@ -150,7 +159,7 @@ enum WidgetSnapshots {
         guard let defaults = UserDefaults(suiteName: WidgetSession.group) else { throw WidgetSession.Failure.storage }
         let old = defaults.dictionary(forKey: "parkingSnapshot") ?? [:]
         let same = ["userId", "vehicleId"].allSatisfy { (incoming[$0] as? String)?.isEmpty == false && incoming[$0] as? String == old[$0] as? String }
-        if same, let previous = timestamp(old["updatedAt"]), previous > (timestamp(incoming["updatedAt"]) ?? .distantPast) { return }
+        if same, let previous = timestampMicros(old["updatedAt"]), previous > (timestampMicros(incoming["updatedAt"]) ?? .min) { return }
         defaults.set(incoming, forKey: "parkingSnapshot")
     }
 }

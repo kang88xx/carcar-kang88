@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../app/theme.dart';
 import '../core/app_controller.dart';
-import '../core/models.dart';
 import '../core/invite_links.dart';
 import '../core/native_bridge.dart';
 import '../core/device_notifications.dart';
@@ -27,9 +27,8 @@ Future<bool> openCreateVehicle(
 
 Future<bool> openJoinVehicle(
   BuildContext context,
-  AppController controller, {
-  String? initialCode,
-}) async {
+  AppController controller,
+) async {
   var joined = false;
   await showSheetDialog<void>(
     context,
@@ -38,7 +37,6 @@ Future<bool> openJoinVehicle(
       description: '가족에게 받은 초대 코드나 링크를 입력해 주세요. 참여 버튼을 눌러야 차량에 연결돼요.',
       fields: const ['초대 코드 또는 링크'],
       hints: const ['가족에게 받은 초대 붙여넣기'],
-      initial: [initialCode ?? ''],
       maxLengths: const [2048],
       button: '가족 차량에 참여하기',
       submit: (values) async {
@@ -137,6 +135,7 @@ class _EntryDialogState extends State<_EntryDialog> {
                   decoration: InputDecoration(
                     labelText: widget.fields[i],
                     hintText: widget.hints[i],
+                    counterText: '',
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? '${widget.fields[i]}을(를) 입력해 주세요.'
@@ -160,99 +159,59 @@ class FamilyScreen extends StatefulWidget {
 }
 
 class _FamilyScreenState extends State<FamilyScreen> {
-  bool _busy = false;
+  // _inviting marks the one action whose progress belongs on the invite button.
+  bool _busy = false, _inviting = false;
   AppController get c => widget.controller;
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool inviting = false,
+  }) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _inviting = inviting;
+    });
     try {
       await action();
       await c.refresh();
     } on Object catch (e) {
       if (mounted) showMessage(context, friendlyError(e));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = _inviting = false);
     }
   }
 
-  Future<void> _invite() async {
-    await _run(() async {
-      final invite = await c.repository.invite(c.vehicle!.id);
-      if (!mounted) return;
-      final code = invite['code'] as String;
-      Future<void> share() async {
-        try {
-          final text =
-              '차자리에서 우리 가족 차의 주차 위치를 함께 확인해요.\n${inviteLink(code)}\n\n초대 코드: $code\n24시간 동안 한 번 사용할 수 있어요.';
-          final presented = await NativeBridge.shareText(text);
-          if (!presented) {
-            await Clipboard.setData(ClipboardData(text: text));
-            if (mounted) showMessage(context, '초대 링크와 코드를 복사했어요. 가족에게 보내 주세요.');
-          }
-        } on Object catch (error) {
-          if (mounted) showMessage(context, friendlyError(error));
-        }
-      }
+  Future<void> _explainInvite() => showSheetDialog<void>(
+    context,
+    barrierDismissible: true,
+    builder: (context) => SheetDialog(
+      title: '가족 초대는 이렇게 해요',
+      onClose: () => Navigator.pop(context),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GuideStep('1', '로그인하고 차량을 등록한 뒤 ‘우리 가족’에서 초대 링크를 만들어요.'),
+          GuideStep('2', '링크를 가족에게 보내요. 한 사람이 24시간 안에 한 번 쓸 수 있어요.'),
+          GuideStep('3', '가족이 링크를 열고 로그인한 뒤 ‘참여하기’를 누르면 같은 차를 함께 봐요.'),
+          SizedBox(height: 4),
+          KeepAllText('체험 중에는 초대를 보낼 수 없어요.', style: AppText.caption),
+        ],
+      ),
+    ),
+  );
 
+  Future<void> _invite() async {
+    await _run(inviting: true, () async {
+      final invite = await answeredWithin(
+        c.saveTimeout,
+        c.repository.invite(c.vehicle!.id),
+      );
+      if (!mounted) return;
       await showSheetDialog<void>(
         context,
-        barrierDismissible: true,
-        builder: (context) => SheetDialog(
-          title: '가족을 초대하세요',
-          subtitle: '24시간 동안 한 번만 사용할 수 있어요. 이 창을 닫으면 코드를 다시 볼 수 없어요.',
-          onClose: () => Navigator.pop(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Surface(
-                color: Palette.tint,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 18,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '초대 코드',
-                      style: TextStyle(fontSize: 12.5, color: Palette.muted),
-                    ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      code,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: .5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '만료: ${formatDate(DateTime.parse(invite['expires_at'] as String), full: true)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: share,
-                icon: const Icon(Icons.ios_share_rounded, size: 18),
-                label: const Text('초대 링크 공유'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: code));
-                  if (context.mounted) {
-                    showMessage(context, '초대 코드를 복사했어요. 믿을 수 있는 가족에게만 보내 주세요.');
-                  }
-                },
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('코드 복사'),
-              ),
-            ],
-          ),
+        builder: (_) => _InviteSheet(
+          code: invite['code'] as String,
+          expiresAt: DateTime.parse(invite['expires_at'] as String),
         ),
       );
     });
@@ -262,7 +221,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text(
+      const KeepAllText(
         '초대한 가족만 우리 차의 위치를 볼 수 있어요.',
         style: TextStyle(color: Palette.muted),
       ),
@@ -291,17 +250,23 @@ class _FamilyScreenState extends State<FamilyScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    c.vehicle!.name,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+                  KeepAllText(c.vehicle!.name, style: AppText.title),
                   const SizedBox(height: 2),
-                  Text(
-                    '${c.vehicle!.plate} · ${c.vehicle!.apartment}',
-                    style: TextStyle(
-                      color: Palette.ink.withValues(alpha: .78),
-                      fontSize: 13,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final text in [
+                        c.vehicle!.plate,
+                        c.vehicle!.apartment,
+                      ])
+                        if (text.isNotEmpty)
+                          KeepAllText(
+                            text,
+                            style: AppText.caption.copyWith(
+                              color: Palette.ink.withValues(alpha: .78),
+                            ),
+                          ),
+                    ],
                   ),
                 ],
               ),
@@ -340,14 +305,11 @@ class _FamilyScreenState extends State<FamilyScreen> {
                   ),
                   title: Text(
                     '${member.name}${member.id == c.repository.userId && member.name != '나' ? ' (나)' : ''}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
+                    style: AppText.label,
                   ),
                   subtitle: Text(
                     member.owner ? '차량 소유자' : '가족 구성원',
-                    style: const TextStyle(fontSize: 12, color: Palette.muted),
+                    style: AppText.caption,
                   ),
                   trailing: c.isOwner && !member.owner
                       ? IconButton(
@@ -359,15 +321,18 @@ class _FamilyScreenState extends State<FamilyScreen> {
                                     context,
                                     title: '가족 공유를 해제할까요?',
                                     message:
-                                        '${member.name}님은 이 차량의 위치와 기록을 더 이상 볼 수 없어요.',
+                                        '${member.name}님은 이 차량의 위치와 이력을 더 이상 볼 수 없어요.',
                                     action: '공유 해제',
+                                    destructive: true,
                                   )) {
-                                    await _run(
-                                      () => c.repository.removeMember(
-                                        c.vehicle!.id,
-                                        member.id,
-                                      ),
-                                    );
+                                    await _run(() async {
+                                      await c.removeMember(member.id);
+                                      if (!context.mounted) return;
+                                      showMessage(
+                                        context,
+                                        '${member.name}님의 공유를 해제했어요.',
+                                      );
+                                    });
                                   }
                                 },
                           icon: const Icon(
@@ -384,10 +349,14 @@ class _FamilyScreenState extends State<FamilyScreen> {
       const SizedBox(height: 16),
       if (c.isOwner)
         BusyButton(
-          label: c.isDemo ? '가족 초대 안내' : '가족 초대 코드 만들기',
+          label: c.isDemo ? '가족 초대 안내' : '가족 초대하기',
           icon: Icons.person_add_alt_1_outlined,
-          onPressed: _invite,
-          busy: _busy,
+          onPressed: _busy
+              ? null
+              : c.isDemo
+              ? _explainInvite
+              : _invite,
+          busy: _inviting,
         )
       else
         OutlinedButton(
@@ -399,14 +368,102 @@ class _FamilyScreenState extends State<FamilyScreen> {
                     title: '가족 차량에서 나갈까요?',
                     message: '다시 참여하려면 새로운 초대가 필요해요.',
                     action: '나가기',
+                    destructive: true,
                   )) {
-                    await _run(() => c.repository.leave(c.vehicle!.id));
+                    await _run(c.leave);
                   }
                 },
           child: const Text('이 차량에서 나가기'),
         ),
       const SizedBox(height: 20),
     ],
+  );
+}
+
+/// One invitation for one person, shown once. Sharing the link is the main
+/// action; results stay inside the sheet, where a snackbar would be hidden.
+class _InviteSheet extends StatefulWidget {
+  const _InviteSheet({required this.code, required this.expiresAt});
+  final String code;
+  final DateTime expiresAt;
+  @override
+  State<_InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends State<_InviteSheet> {
+  String? _notice;
+  bool _failed = false, _copied = false;
+  Timer? _copiedTimer;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _share() async {
+    try {
+      final text =
+          '주디에서 우리 가족 차의 주차 위치를 함께 확인해요.\n${inviteLink(widget.code)}\n\n한 사람만, 24시간 안에 쓸 수 있어요.';
+      final presented = await NativeBridge.shareText(text);
+      if (!presented) await Clipboard.setData(ClipboardData(text: text));
+      if (!mounted) return;
+      setState(() {
+        _failed = false;
+        _notice = presented ? null : '초대 링크를 복사했어요. 가족에게 보내 주세요.';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _failed = true;
+        _notice = friendlyError(error);
+      });
+    }
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+    setState(() => _copied = true);
+  }
+
+  String get _validity {
+    final end = widget.expiresAt.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${end.month}월 ${end.day}일 ${two(end.hour)}:${two(end.minute)}까지 쓸 수 있어요.';
+  }
+
+  @override
+  Widget build(BuildContext context) => SheetDialog(
+    title: '가족을 초대하세요',
+    subtitle: '한 사람만 쓸 수 있어요. 가족마다 새로 보내 주세요.',
+    onClose: () => Navigator.pop(context),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_notice != null) StatusNotice(_notice!, error: _failed),
+        KeepAllText(_validity),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _share,
+          icon: const Icon(Icons.ios_share_rounded, size: 18),
+          label: const Text('초대 링크 공유'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _copy,
+          icon: Icon(
+            _copied ? Icons.check_rounded : Icons.copy_rounded,
+            size: 18,
+          ),
+          label: Text(_copied ? '복사했어요' : '코드 복사'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -420,126 +477,154 @@ Future<void> openFinding(
     showMessage(context, '차량 찾기 표시는 Android·iPhone 앱에서 사용할 수 있어요.');
     return;
   }
-  var duration = notifications?.initialized == true
-      ? notifications!.settings.preferredLiveMinutes
-      : prefs.getInt('carcar.finding.minutes') ?? 120;
-  bool busy = false;
+  // The sheet remembers its own last choice on this device first.
+  var duration =
+      prefs.getInt('carcar.finding.minutes') ??
+      (notifications?.initialized == true
+          ? notifications!.settings.preferredLiveMinutes
+          : 120);
+  // The display runs on this device, so the server copy of the choice is sent
+  // without making the user wait and a failed attempt is not shown.
+  void remember(bool enabled) {
+    if (notifications?.initialized != true) return;
+    notifications!
+        .save(
+          notifications.settings.copyWith(
+            liveEnabled: enabled,
+            preferredLiveMinutes: enabled ? duration : null,
+          ),
+          quiet: true,
+        )
+        .ignore();
+  }
+
+  bool busy = false, stopping = false;
   String? error;
   await showSheetDialog<void>(
     context,
     barrierDismissible: true,
     builder: (context) => StatefulBuilder(
-      builder: (context, setState) => SheetDialog(
-        title: '차량 찾기 표시',
-        subtitle:
-            '앱을 나가도 잠금 화면이나 알림에서 위치를 확인해요. 표시 여부와 종료 시점은 기기 설정과 OS에 따라 달라질 수 있어요.',
-        onClose: busy ? null : () => Navigator.pop(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Surface(
-              color: Palette.tint,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Text(
-                c.latest?.position ?? '주차 위치 없음',
-                style: Theme.of(context).textTheme.titleLarge,
+      builder: (context, setState) => PopScope(
+        canPop: !busy,
+        child: SheetDialog(
+          title: '차량 찾기 표시',
+          subtitle: '앱을 닫아도 잠금 화면에서 위치를 볼 수 있어요. 기기 설정에 따라 일찍 꺼질 수 있어요.',
+          onClose: busy ? null : () => Navigator.pop(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The same navy sign as home, so it is clear what will be shown.
+              Surface(
+                color: Palette.ink,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
+                child: KeepAllText(
+                  c.latest?.position ?? '주차 위치 없음',
+                  style: AppText.title.copyWith(color: Colors.white),
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
-            Text('표시 시간', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [60, 120, 240, 480]
-                  .map(
-                    (m) => ChoiceChip(
-                      label: Text('${m ~/ 60}시간'),
-                      selected: duration == m,
-                      onSelected: busy
-                          ? null
-                          : (_) => setState(() => duration = m),
-                    ),
-                  )
-                  .toList(),
-            ),
-            if (error != null) ...[
               const SizedBox(height: 16),
-              StatusNotice(error!, error: true),
-            ],
-            const SizedBox(height: 20),
-            BusyButton(
-              label: '표시 시작',
-              busy: busy,
-              onPressed: () async {
-                setState(() => busy = true);
-                try {
-                  if (notifications != null && notifications.supported) {
-                    if (!notifications.initialized) {
-                      await notifications.refresh();
-                    }
-                    await notifications.save(
-                      notifications.settings.copyWith(
-                        liveEnabled: true,
-                        preferredLiveMinutes: duration,
+              Text('표시 시간', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [60, 120, 240, 480]
+                    .map(
+                      (m) => ChoiceChip(
+                        label: Text('${m ~/ 60}시간'),
+                        selected: duration == m,
+                        onSelected: busy
+                            ? null
+                            : (_) => setState(() => duration = m),
                       ),
-                    );
-                  }
-                  final started = await NativeBridge.startFinding(
-                    c.snapshot,
-                    duration,
-                  );
-                  if (!context.mounted) return;
-                  if (started) {
-                    await prefs.setInt('carcar.finding.minutes', duration);
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                      showMessage(
-                        context,
-                        '차량 찾기 표시를 요청했어요. 잠금 화면 또는 알림을 확인해 주세요.',
-                      );
-                    }
-                  } else {
-                    setState(
-                      () => error =
-                          '표시 권한이 꺼져 있거나 지원하지 않는 기기예요. 기기 설정에서 허용해 주세요.',
-                    );
-                  }
-                } on Object {
-                  if (context.mounted) {
-                    setState(() => error = '표시를 시작하지 못했어요. 기기 설정을 확인해 주세요.');
-                  }
-                } finally {
-                  if (context.mounted) setState(() => busy = false);
-                }
-              },
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      try {
-                        await NativeBridge.stopFinding();
-                        if (notifications?.initialized == true) {
-                          await notifications!.save(
-                            notifications.settings.copyWith(liveEnabled: false),
+                    )
+                    .toList(),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 16),
+                StatusNotice(error!, error: true),
+              ],
+              const SizedBox(height: 20),
+              BusyButton(
+                label: '표시 시작',
+                busy: busy && !stopping,
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setState(() {
+                          busy = true;
+                          error = null;
+                        });
+                        try {
+                          final started = await NativeBridge.startFinding(
+                            c.snapshot,
+                            duration,
                           );
+                          if (!context.mounted) return;
+                          if (started) {
+                            remember(true);
+                            await prefs.setInt(
+                              'carcar.finding.minutes',
+                              duration,
+                            );
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                              showMessage(
+                                context,
+                                '차량 찾기 표시를 요청했어요. 잠금 화면 또는 알림을 확인해 주세요.',
+                              );
+                            }
+                          } else {
+                            setState(
+                              () => error =
+                                  '표시 권한이 꺼져 있거나 지원하지 않는 기기예요. 기기 설정에서 허용해 주세요.',
+                            );
+                          }
+                        } on Object {
+                          if (context.mounted) {
+                            setState(
+                              () => error = '표시를 시작하지 못했어요. 기기 설정을 확인해 주세요.',
+                            );
+                          }
+                        } finally {
+                          if (context.mounted) setState(() => busy = false);
                         }
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                          showMessage(context, '차량 찾기 표시를 종료했어요.');
+                      },
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setState(() {
+                          busy = stopping = true;
+                          error = null;
+                        });
+                        try {
+                          await NativeBridge.stopFinding();
+                          remember(false);
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                            showMessage(context, '차량 찾기 표시를 종료했어요.');
+                          }
+                        } on Object {
+                          if (context.mounted) {
+                            setState(
+                              () => error = '표시를 종료하지 못했어요. 기기의 알림을 확인해 주세요.',
+                            );
+                          }
+                        } finally {
+                          if (context.mounted) {
+                            setState(() => busy = stopping = false);
+                          }
                         }
-                      } on Object {
-                        if (context.mounted) {
-                          setState(
-                            () => error = '표시를 종료하지 못했어요. 기기의 알림을 확인해 주세요.',
-                          );
-                        }
-                      }
-                    },
-              child: const Text('표시 종료'),
-            ),
-          ],
+                      },
+                child: Text(stopping ? '표시를 종료하는 중이에요…' : '표시 종료'),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -552,20 +637,23 @@ class SettingsScreen extends StatefulWidget {
     required this.controller,
     required this.preferences,
     required this.onLogout,
+    this.onAccountDeleted,
     this.notifications,
-    this.widgetSectionKey,
   });
   final AppController controller;
   final SharedPreferences preferences;
   final Future<void> Function() onLogout;
+  final Future<void> Function(AppController controller)? onAccountDeleted;
   final DeviceNotificationController? notifications;
-  final Key? widgetSectionKey;
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _busy = false;
+  // The two flags say which row shows the progress behind _busy.
+  bool _busy = false, _loggingOut = false, _deleting = false;
+  String? _deleteError;
+  final _deleteNotice = GlobalKey();
   AppController get c => widget.controller;
   Future<void> _apartment() async {
     final v = c.vehicle!;
@@ -600,7 +688,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               '층수는 1~20개, 구역은 1~30개로 입력해 주세요. 항목은 20자까지 가능해요.',
             );
           }
-          await c.repository.updateApartment(v.id, values[0], floors, zones);
+          await answeredWithin(
+            c.saveTimeout,
+            c.repository.updateApartment(v.id, values[0], floors, zones),
+          );
           await c.refresh();
         },
       ),
@@ -608,23 +699,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _delete() async {
-    final confirmed = await confirmAction(
-      context,
-      title: c.isDemo ? '체험 데이터를 지울까요?' : '계정을 삭제할까요?',
-      message: c.isDemo
-          ? '이 기기의 체험 기록을 지우고 처음 화면으로 돌아가요.'
-          : '소유한 차량과 가족의 공유 기록도 함께 삭제됩니다. 다른 차량의 내가 작성한 기록은 익명 처리돼요. 이 작업은 되돌릴 수 없어요.',
-      action: c.isDemo ? '체험 데이터 삭제' : '계정 삭제',
-    );
-    if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
+    if (_busy) return;
+    final controller = c;
+    final repository = controller.repository;
+    final onDeleted = widget.onAccountDeleted;
+    bool isCurrent() =>
+        mounted &&
+        identical(widget.controller, controller) &&
+        !controller.isDisposed;
+    void requireCurrent() {
+      if (!isCurrent()) throw const AccountDeletionCancelled();
+    }
+
+    setState(() {
+      _busy = true;
+      _deleteError = null;
+    });
     try {
-      await c.repository.deleteAccount();
-      await widget.onLogout();
+      final confirmed = await confirmAction(
+        context,
+        title: controller.isDemo ? '체험 데이터를 지울까요?' : '계정을 삭제할까요?',
+        message: controller.isDemo
+            ? '이 기기의 체험 기록을 지우고 처음 화면으로 돌아가요.'
+            : '소유한 차량과 가족의 공유 이력도 함께 삭제돼요. 다른 차량의 내가 작성한 기록은 익명 처리돼요. 이 작업은 되돌릴 수 없어요.',
+        action: controller.isDemo ? '체험 데이터 삭제' : '계정 삭제',
+        destructive: true,
+      );
+      if (!confirmed) return;
+      requireCurrent();
+      setState(() => _deleting = !controller.isDemo);
+      await repository.deleteAccount(
+        reauthenticateApple: NativeBridge.supportsAppleSignIn
+            ? () async {
+                requireCurrent();
+                final credential = await NativeBridge.signInWithApple();
+                requireCurrent();
+                return credential;
+              }
+            : null,
+        confirmManualAppleDisconnect: (failure) async {
+          requireCurrent();
+          if (!failure.allowsManualDisconnect) return false;
+          final confirmed = await confirmAction(
+            context,
+            title: 'Apple 연결을 직접 해제할까요?',
+            message:
+                '${failure.message}\n\n계정과 앱 데이터 삭제는 계속할 수 있어요. Apple 연결은 자동으로 해제되지 않으니, iPhone 설정 → Apple 계정 → Apple로 로그인에서 이 앱을 선택해 연결을 직접 해제해 주세요.\n\n계정을 삭제할까요?',
+            action: '연결은 직접 해제하고 계정 삭제',
+            destructive: true,
+          );
+          requireCurrent();
+          return confirmed;
+        },
+      );
+      // Signing out ends this screen before the deletion returns; a closed
+      // controller still has its confirmation to show.
+      if (isCurrent() || controller.isDisposed) {
+        await onDeleted?.call(controller);
+      }
+    } on AccountDeletionCancelled {
+      // Cancelling or changing accounts must not affect the next session.
     } on Object catch (e) {
-      if (mounted) showMessage(context, friendlyError(e));
+      if (isCurrent()) {
+        setState(() => _deleteError = friendlyError(e));
+        // It appears under the last row, below the fold on most phones.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final notice = _deleteNotice.currentContext;
+          if (notice != null) Scrollable.ensureVisible(notice, alignment: 1);
+        });
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = _deleting = false);
     }
   }
 
@@ -632,8 +777,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('필요한 기능만 편안하게 설정하세요.', style: TextStyle(color: Palette.muted)),
-      const SizedBox(height: 24),
+      NotificationSettings(controller: widget.notifications, isDemo: c.isDemo),
+      const SizedBox(height: 22),
       if (c.vehicle != null) ...[
         const GroupLabel('우리 주차장'),
         Surface(
@@ -647,15 +792,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? '아파트 이름 미설정'
                     : c.vehicle!.apartment,
                 subtitle:
-                    '층수 ${c.vehicle!.floors.join(' · ')}\n구역 ${c.vehicle!.zones.join(' · ')}',
+                    '층 ${c.vehicle!.floors.length}개 · 구역 ${c.vehicle!.zones.length}개',
                 onTap: c.isOwner ? _apartment : null,
               ),
               if (!c.isOwner)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(18, 0, 18, 10),
-                  child: Text(
+                  child: KeepAllText(
                     '차량 소유자가 주차장 설정을 변경할 수 있어요.',
-                    style: TextStyle(fontSize: 12, color: Palette.muted),
+                    style: AppText.caption,
                   ),
                 ),
             ],
@@ -687,15 +832,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
             ),
             const RowDivider(),
-            KeyedSubtree(
-              key: widget.widgetSectionKey,
-              child: ActionRow(
-                icon: Icons.widgets_outlined,
-                title: '홈 화면 위젯',
-                subtitle: '정사각형 위젯에서 위치를 보고 앱의 기록 화면을 열어요.',
-                onTap: () =>
-                    showWidgetGuide(context, showSettingsAction: false),
-              ),
+            ActionRow(
+              icon: Icons.widgets_outlined,
+              title: '홈 화면 위젯',
+              subtitle: '위치를 보고 표지판을 바로 찍어요.',
+              onTap: () => showWidgetGuide(context),
             ),
             if (c.widgetQuickSaveEnabled) ...[
               const RowDivider(),
@@ -727,8 +868,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       const SizedBox(height: 22),
-      NotificationSettings(controller: widget.notifications, isDemo: c.isDemo),
-      const SizedBox(height: 22),
       const GroupLabel('개인정보와 계정'),
       Surface(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -745,6 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       final changed = await openProfileEditor(
                         context,
                         c.repository,
+                        timeout: c.saveTimeout,
                       );
                       if (changed && mounted) await c.refresh();
                     },
@@ -754,23 +894,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.shield_outlined,
               title: '개인정보 처리 안내',
               subtitle: '사진은 기기에서만 읽고 업로드하지 않아요.',
-              onTap: () => _info('개인정보 처리 안내', _privacy),
+              onTap: () => _info(
+                '개인정보 처리 안내',
+                '$_privacy${c.isDemo ? '로그인하면 설정에서 계정을 삭제할 수 있습니다.' : '계정 삭제는 이 화면에서 직접 요청할 수 있습니다.'}',
+              ),
+            ),
+            const RowDivider(),
+            ActionRow(
+              icon: Icons.help_outline_rounded,
+              title: '고객지원',
+              subtitle: '문의 이메일과 도움말 주소를 확인해요.',
+              onTap: _support,
             ),
             const RowDivider(),
             ActionRow(
               icon: Icons.logout_rounded,
               title: c.isDemo ? '체험 종료' : '로그아웃',
-              subtitle: '이 기기의 위젯과 차량 찾기 표시도 지워져요.',
+              subtitle: _loggingOut
+                  ? '로그아웃하는 중이에요…'
+                  : c.isDemo
+                  ? '체험 기록은 이 기기에 남아요. 위젯과 차량 찾기 표시는 지워져요.'
+                  : '이 기기의 위젯과 차량 찾기 표시도 지워져요.',
               onTap: _busy
                   ? null
                   : () async {
-                      setState(() => _busy = true);
+                      setState(() {
+                        _busy = true;
+                        _loggingOut = !c.isDemo;
+                      });
                       try {
                         await widget.onLogout();
                       } on Object catch (e) {
                         if (context.mounted) {
-                          setState(() => _busy = false);
                           showMessage(context, friendlyError(e));
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => _busy = _loggingOut = false);
                         }
                       }
                     },
@@ -780,7 +940,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.delete_outline_rounded,
               destructive: true,
               title: c.isDemo ? '체험 데이터 초기화' : '계정 삭제',
-              subtitle: c.isDemo
+              subtitle: _deleting
+                  ? '계정을 삭제하는 중이에요…'
+                  : c.isDemo
                   ? '기기에 저장한 체험 기록을 지워요.'
                   : '내 계정과 소유한 차량 데이터를 삭제해요.',
               onTap: _busy ? null : _delete,
@@ -788,20 +950,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+      if (_deleteError != null) ...[
+        const SizedBox(height: 16),
+        StatusNotice(_deleteError!, key: _deleteNotice, error: true),
+      ],
       const SizedBox(height: 28),
-      const Text(
-        '차자리 1.0.0\n가족과 함께 기억하는 우리 차의 자리',
+      const KeepAllText(
+        '주디 1.0.5\n가족과 함께 기억하는 우리 차의 자리',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, color: Palette.muted, height: 1.8),
+        style: AppText.caption,
       ),
     ],
   );
+  void _support() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('고객지원'),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const KeepAllText('이용 중 불편한 점이나 계정 관련 문의를 보내 주세요.'),
+          const SizedBox(height: 16),
+          const SelectableText(_supportEmail),
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(const ClipboardData(text: _supportEmail));
+              if (context.mounted) showMessage(context, '문의 이메일을 복사했어요.');
+            },
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('이메일 복사'),
+          ),
+          const SizedBox(height: 12),
+          const SelectableText(_supportUrl),
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(const ClipboardData(text: _supportUrl));
+              if (context.mounted) showMessage(context, '고객지원 링크를 복사했어요.');
+            },
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('고객지원 링크 복사'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('닫기'),
+        ),
+      ],
+    ),
+  );
+
   void _info(String title, String text) => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
       scrollable: true,
-      content: Text(text, style: const TextStyle(fontSize: 14, height: 1.8)),
+      content: KeepAllText(text),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
@@ -812,5 +1018,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
 }
 
+const _supportEmail = 'kang88xx@gmail.com';
+const _supportUrl = 'https://kang88xx.github.io/carcar-kang88/support/';
+
 const _privacy =
-    '차자리는 가족이 함께 쓰는 차량의 마지막 주차 위치를 공유합니다.\n\n수집 항목: 로그인 이메일, 표시 이름, 차량 별명과 번호, 아파트 별명, 주차 층·구역·번호·메모, 기록 시각과 작성자. 가족 알림을 켜면 기기 알림 토큰, 기기별 알림 설정과 시간대를 추가로 저장합니다.\n\n이용 목적: 본인 인증, 초대한 가족 사이의 주차 위치 공유, 이력 표시. 차량번호만으로 다른 가족의 정보에 접근할 수 없습니다.\n\n사진: 글자 인식은 기기에서만 진행하며 원본 사진을 서버로 업로드하지 않습니다. 촬영 임시 파일은 앱/OS의 캐시 정리 정책을 따릅니다.\n\n보관: 주차 이력은 소유자가 계정을 삭제할 때까지 보관됩니다. 가족 탈퇴·제거 시 해당 차량에 대한 접근이 철회됩니다. 소유자 계정 삭제 시 소유 차량과 공유 이력이 삭제됩니다. 다른 차량에 남긴 기록은 작성자 식별을 제거해 보존합니다.\n\n체험 모드: 실제 서버와 분리되어 이 기기에만 저장됩니다. 설정에서 초기화할 수 있습니다.\n\n홈 화면 위젯: 정사각형 위젯의 주차 기록 버튼은 앱의 입력 화면을 엽니다. 저장은 앱에서 확인합니다. 이전 버전의 위젯 바로 기록을 허용한 기기에는 짧은 수명의 인증 정보가 남아 있을 수 있습니다. 로그인 갱신용 정보는 위젯과 공유하지 않으며, 이전 위젯의 저장 권한을 해제하면 해당 인증 정보를 삭제합니다.\n\n로그아웃 시 이 기기의 위젯 스냅샷·인증 정보와 찾기 표시를 지웁니다. 스크린샷이나 다른 기기에 이미 표시된 정보까지 원격으로 삭제할 수는 없습니다.\n\n가족 알림: 허용한 기기에만 발송합니다. 알림에는 상세 위치·차량번호·이름을 넣지 않습니다. 알림을 끄거나 온라인에서 로그아웃하면 서버의 기기 토큰을 삭제합니다. 오프라인에서는 서버 등록 해제가 완료되지 않을 수 있어 안내를 표시합니다. 이미 발송된 알림은 회수를 보장하지 않습니다. 발송 작업은 다음 처리 시 7일 이전 항목을 정리합니다.\n\n처리 서비스: Supabase가 인증과 데이터 저장을 처리하며 차자리 데이터베이스는 서울 리전을 사용합니다. 알림 전송에는 Apple APNs와 Google Firebase Cloud Messaging을 사용합니다.\n\n문의: TestFlight의 베타 피드백 보내기로 차자리 개발팀에 문의할 수 있습니다. 계정 삭제는 이 화면에서 직접 요청할 수 있습니다.';
+    '주디는 가족이 함께 쓰는 차량의 마지막 주차 위치를 공유합니다.\n\n수집 항목: 로그인 이메일, 표시 이름, 차량 별명과 번호, 아파트 별명, 직접 적거나 사진에서 읽어 확인한 주차 위치 문구, 따로 기록한 층·구역·번호와 기존 메모, 기록 시각과 작성자. 가족 알림을 켜면 기기 알림 토큰, 기기별 알림 설정과 시간대를 추가로 저장합니다.\n\n이용 목적: 본인 인증, 초대한 가족 사이의 주차 위치 공유, 이력 표시. 차량번호만으로 다른 가족의 정보에 접근할 수 없습니다.\n\n사진: 글자 인식은 기기에서만 진행하며 원본 사진을 서버로 업로드하지 않습니다. 촬영 임시 파일은 앱/OS의 캐시 정리 정책을 따릅니다.\n\n보관: 주차 이력은 소유자가 계정을 삭제할 때까지 보관됩니다. 가족 탈퇴·제거 시 해당 차량에 대한 접근이 철회됩니다. 소유자 계정 삭제 시 소유 차량과 공유 이력이 삭제됩니다. 다른 차량에 남긴 기록은 작성자 식별을 제거해 보존합니다.\n\n체험 모드: 실제 서버와 분리되어 이 기기에만 저장됩니다. 설정에서 초기화할 수 있습니다.\n\n홈 화면 위젯: 정사각형 위젯의 주차 기록 버튼은 앱에서 표지판 촬영을 시작합니다. 읽힌 위치를 확인한 뒤 저장할 수 있습니다. 이전 버전의 위젯 바로 기록을 허용한 기기에는 짧은 수명의 인증 정보가 남아 있을 수 있습니다. 로그인 갱신용 정보는 위젯과 공유하지 않으며, 이전 위젯의 저장 권한을 해제하면 해당 인증 정보를 삭제합니다.\n\n기기 보관: 신호가 없는 주차장에서도 위치를 볼 수 있도록, 마지막으로 확인한 차량 정보·최근 주차 기록·가족 이름을 이 기기에 보관합니다. 서버로 다시 확인되면 그 내용으로 바꿉니다.\n\n로그아웃 시 이 기기의 위젯 스냅샷·인증 정보·기기 보관 내용과 찾기 표시를 지웁니다. 스크린샷이나 다른 기기에 이미 표시된 정보까지 원격으로 삭제할 수는 없습니다.\n\n가족 알림: 허용한 기기에만 발송합니다. 알림에는 상세 위치·차량번호·이름을 넣지 않습니다. 알림을 끄거나 온라인에서 로그아웃하면 서버의 기기 토큰을 삭제합니다. 오프라인에서는 서버 등록 해제가 완료되지 않을 수 있어 안내를 표시합니다. 이미 발송된 알림은 회수를 보장하지 않습니다. 발송 작업은 다음 처리 시 7일 이전 항목을 정리합니다.\n\n처리 서비스: Supabase가 인증과 데이터 저장을 처리하며 주디 데이터베이스는 서울 리전을 사용합니다. 알림 전송에는 Apple APNs와 Google Firebase Cloud Messaging을 사용합니다.\n\nApple로 로그인한 주디 계정 삭제: Apple 연결 자동 해제 전에 연결된 Apple 계정으로 다시 인증합니다. 자동 해제가 불가능하면 안내를 확인하고 직접 연결을 해제하는 방식으로 계정 삭제를 진행할 수 있습니다. 이 과정에서 사용하는 Apple 인증 코드와 토큰은 장기 보관하지 않습니다.\n\n문의: $_supportEmail\n고객지원: $_supportUrl\n';

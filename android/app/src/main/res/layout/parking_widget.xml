@@ -22,8 +22,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textColor="#CBD5E1"
-            android:textSize="11sp"
+            android:textColor="#C3CEE2"
+            android:textSize="12sp"
             android:includeFontPadding="false"
             android:maxLines="2"
             android:ellipsize="end" />
@@ -57,6 +57,7 @@
             android:autoSizeStepGranularity="1sp"
             android:importantForAccessibility="no" />
         <LinearLayout
+            android:id="@+id/widget_details"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -116,7 +117,7 @@
         android:gravity="center"
         android:orientation="horizontal"
         android:background="@drawable/widget_save"
-        android:contentDescription="주차 기록, 앱에서 입력 화면 열기">
+        android:contentDescription="주차 기록, 앱에서 표지판 촬영">
         <ImageView
             android:layout_width="22dp"
             android:layout_height="22dp"
@@ -127,7 +128,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="주차 기록"
-            android:textColor="#1E293B"
+            android:textColor="#142D50"
             android:textSize="15sp"
             android:textStyle="bold"
             android:maxLines="1"

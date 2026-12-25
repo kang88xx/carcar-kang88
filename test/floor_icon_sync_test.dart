@@ -5,6 +5,7 @@ import 'package:carcar/core/repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FloorRepository implements ParkingRepository {
   ParkingRecord record = floorRecord('B1');
@@ -65,10 +66,27 @@ void main() {
     }
   }
 
-  setUp(() {
+  // Replaces the controller with one reading this device's stored choice.
+  Future<void> device(Map<String, Object> stored) async {
+    controller.dispose();
+    SharedPreferences.setMockInitialValues(stored);
+    controller = AppController(
+      repository,
+      preferences: await SharedPreferences.getInstance(),
+    );
+  }
+
+  setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     repository = FloorRepository();
-    controller = AppController(repository);
+    // The shared cases below run on an iPhone whose floor icon is switched on.
+    SharedPreferences.setMockInitialValues({
+      AppController.floorIconPreferenceKey: true,
+    });
+    controller = AppController(
+      repository,
+      preferences: await SharedPreferences.getInstance(),
+    );
     writes = [];
     current = 'floor_b1';
     fail = false;
@@ -95,6 +113,82 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  for (final (name, platform) in [
+    ('iPhone', TargetPlatform.iOS),
+    ('Android', TargetPlatform.android),
+  ]) {
+    test('$name is off by default and never changes a new user icon', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      await device({});
+      current = null;
+      expect(controller.floorIconEnabled, isFalse);
+      await controller.initialize();
+      await drain();
+      repository.pendingSave = Completer()..complete(floorRecord('B2'));
+      await controller.save(const ParkingDraft(floor: 'B2', zone: 'A'));
+      await drain();
+      await controller.syncFloorIcon();
+      expect(controller.latest!.floor, 'B2');
+      expect(writes, isEmpty);
+      expect(current, isNull);
+      expect(controller.iconWarning, isNull);
+    });
+    test(
+      '$name left off returns an applied floor icon to default once',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        await device({});
+        await controller.initialize();
+        await drain();
+        expect(writes, [null]);
+        expect(current, isNull);
+        repository.record = floorRecord('F3');
+        await controller.refresh();
+        await drain();
+        expect(writes, [null]);
+      },
+    );
+    test(
+      '$name switching on applies the floor and off restores the default',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        await device({});
+        current = null;
+        await controller.initialize();
+        await drain();
+        expect(writes, isEmpty);
+        await controller.setFloorIconEnabled(true);
+        expect(controller.floorIconEnabled, isTrue);
+        expect(writes, ['floor_b1']);
+        repository.record = floorRecord('B2');
+        await controller.refresh();
+        await drain();
+        expect(writes, ['floor_b1', 'floor_b2']);
+        expect(current, 'floor_b2');
+        final stored = await SharedPreferences.getInstance();
+        expect(stored.getBool(AppController.floorIconPreferenceKey), isTrue);
+        await controller.setFloorIconEnabled(false);
+        expect(controller.floorIconEnabled, isFalse);
+        expect(writes, ['floor_b1', 'floor_b2', null]);
+        expect(current, isNull);
+        expect(stored.getBool(AppController.floorIconPreferenceKey), isFalse);
+      },
+    );
+  }
+  test('a choice that cannot be stored changes nothing', () async {
+    controller.dispose();
+    controller = AppController(repository);
+    await controller.initialize();
+    await drain();
+    writes.clear();
+    current = null;
+    await expectLater(
+      controller.setFloorIconEnabled(true),
+      throwsA(isA<AppException>()),
+    );
+    expect(controller.floorIconEnabled, isFalse);
+    expect(writes, isEmpty);
+  });
   test('save changes icon only after server confirmation', () async {
     await controller.initialize();
     await drain();
@@ -108,6 +202,40 @@ void main() {
     await drain();
     expect(writes, ['floor_b2']);
     expect(current, 'floor_b2');
+  });
+  test('confirmed freeform location uses its single supported floor', () async {
+    await controller.initialize();
+    await drain();
+    for (final item in <String, String?>{
+      'B2 동문 P-027': 'floor_b2',
+      '지하 3층 101동 앞': 'floor_b3',
+      'B1 / B2': null,
+      '기둥 B2': null,
+      '기둥 Ｂ２': null,
+      'B2와 B3 사이': null,
+      'B2와B3': null,
+      '지하 2층과 3층 사이': null,
+      '2~3층': null,
+      '지하 2층 아님': null,
+      '지상 2층은 맞고 지상 2층에서 만남': 'floor_f2',
+      '주차 ２Ｆ 동문': 'floor_f2',
+      'B2 구역': null,
+      'B2-027': null,
+      '지하 7층': null,
+      '정문 옆 P-027': null,
+      '기둥 B2 / 지상 2층': 'floor_f2',
+    }.entries) {
+      repository.pendingSave = Completer();
+      final save = controller.save(ParkingDraft(locationLabel: item.key));
+      final previous = current;
+      await drain();
+      expect(current, previous);
+      final saved = floorRecord('').toJson()..['location_label'] = item.key;
+      repository.pendingSave!.complete(ParkingRecord.fromJson(saved));
+      await save;
+      await drain();
+      expect(current, item.value, reason: item.key);
+    }
   });
   test('failed save leaves confirmed icon unchanged', () async {
     await controller.initialize();
