@@ -216,27 +216,55 @@ import app_links
     request.usesLanguageCorrection = false
     let supported = try request.supportedRecognitionLanguages()
     request.recognitionLanguages = ["ko-KR", "en-US"].filter { supported.contains($0) }
-    func read(_ handler: VNImageRequestHandler) throws -> [[String: Any]] {
+    let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
+    let size = image?.extent.size ?? CGSize(width: 1, height: 1)
+    func side(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+      hypot((a.x - b.x) * size.width, (a.y - b.y) * size.height)
+    }
+    func read(_ handler: VNImageRequestHandler) throws -> [(text: String, box: CGRect)] {
       try handler.perform([request])
       return (request.results ?? []).compactMap { line in
         guard let text = line.topCandidates(1).first?.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // Side lengths, not the upright box: tilt makes long small print look tall.
+        let width = (side(line.topLeft, line.topRight) + side(line.bottomLeft, line.bottomRight)) / 2 / size.width
+        let height = (side(line.topLeft, line.bottomLeft) + side(line.topRight, line.bottomRight)) / 2 / size.height
         // Vision measures from the bottom-left corner.
         let box = line.boundingBox
-        return [
-          "text": text,
-          "left": Double(box.minX), "top": Double(1 - box.maxY),
-          "width": Double(box.width), "height": Double(box.height),
-        ]
+        return (text, CGRect(x: box.midX - width / 2, y: 1 - box.midY - height / 2, width: width, height: height))
       }
     }
-    let original = try read(VNImageRequestHandler(url: url, options: [:]))
-    guard original.isEmpty,
-          let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
-          image.extent.width * image.extent.height <= 12_000_000 else { return original }
-    // Vision sometimes misses white Korean lettering on a dark pillar.
-    let inverted = image.applyingFilter("CIColorInvert")
-    return (try? read(VNImageRequestHandler(ciImage: inverted, options: [:]))) ?? original
+    var lines = try read(VNImageRequestHandler(url: url, options: [:]))
+    // A plate, a phone number or "출구" alone is not a location, so the
+    // pillar may still be unread.
+    let plate = "[0-9]{2,3} ?[가-힣] ?[0-9]{4}"
+    let code = "(?<![A-Za-z])[A-Za-z]{1,2} ?-?[0-9]+(?![0-9.])|[가나다라마바사아] ?-?[0-9]|지하 ?[0-9]|[0-9] ?(층|호|동|번|열)"
+    func located(_ text: String) -> Bool {
+      text.replacingOccurrences(of: plate, with: " ", options: .regularExpression)
+        .range(of: code, options: .regularExpression) != nil
+    }
+    if !lines.contains(where: { located($0.text) }), let image, size.width * size.height <= 12_000_000 {
+      // Vision sometimes misses white Korean lettering on a dark pillar.
+      let inverted = image.applyingFilter("CIColorInvert")
+      let extra = (try? read(VNImageRequestHandler(ciImage: inverted, options: [:]))) ?? []
+      let first = lines
+      for new in extra {
+        if located(new.text) {
+          // The first reading of the same spot was not a location, so this one replaces it.
+          lines.removeAll { new.box.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) }
+          lines.append(new)
+        } else if !first.contains(where: { $0.box.intersects(new.box) }) {
+          lines.append(new)
+        }
+      }
+    }
+    return lines.map { line in
+      [
+        "text": line.text,
+        "left": Double(line.box.minX), "top": Double(line.box.minY),
+        "width": Double(line.box.width), "height": Double(line.box.height),
+      ]
+    }
   }
 
   func updateSnapshot(_ args: [String: Any], result: @escaping FlutterResult) {
