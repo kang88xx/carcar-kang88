@@ -1,6 +1,8 @@
 # 주디 (주차 어디?)
 
-**2026-12-27 · iOS 1.0.5 (22) TestFlight 내부 배포 완료.** 주차한 차 아이콘과 표지판 인식 보강을 담았습니다. Apple 처리 `VALID`와 내부 테스트 그룹의 빌드 연결을 확인했습니다. App Store 심사 제출은 아직입니다. [배포 기록](docs/APP_STORE_HANDOFF.md)
+**2026-12-27 · 주디 1.0.5 (22) App Store 심사 제출.** 주차한 차 아이콘, 표지판 인식 보강, 새 화면의 iPhone·iPad 이미지 10장을 반영했다. Apple은 15:46 KST에 심사 대기를 확인했으며 승인 후 자동 출시된다. [제출 기록](docs/APP_STORE_HANDOFF.md)
+
+**2026-12-27 · iOS 1.0.5 (22) TestFlight 내부 배포 완료.** 주차한 차 아이콘과 표지판 인식 보강을 담았습니다. Apple 처리 `VALID`와 내부 테스트 그룹의 빌드 연결을 확인했습니다. [배포 기록](docs/APP_STORE_HANDOFF.md)
 
 **2026-12-25 · Android 1.0.5 (22) Play 출시 준비(미배포).** 업로드 키로 서명한 번들을 만들고 등록 자료를 준비했다. Play Console 등록과 테스터 모집, 실기기 확인은 아직이다. [Play 출시 준비](docs/play-store/README.md)
 

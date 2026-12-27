@@ -1,12 +1,21 @@
 # App Store 등록 작업 인계 · 2026-11-08
 
+## 2026-12-27 · 주디 1.0.5 (22) 심사 제출
+
+15:46 KST에 Apple이 버전과 제출 상태를 모두 `WAITING_FOR_REVIEW`로 반환했다. 막힌 항목은 0개다. 출시 방식은 기존과 같은 `AFTER_APPROVAL`(승인 후 자동 출시)이고, 제출 당시 공개 버전은 1.0.4였다. 제출 ID는 `5b3fd84b-bbb8-4adc-97c1-f40b08027399`, 버전 ID는 `a00bd62e-12f3-413f-a85a-487b376ca676`, 빌드 ID는 `a6c98b20-a332-4727-8d81-b52cfc5545f6`이다. [심사 제출](https://github.com/kang88xx/60base-mobile-build/actions/runs/52070789845)
+
+- 등록 원고는 `docs/app-store/update-1.0.5.json`이다. 1.0.4와 다른 곳은 층수 아이콘 설명(주차 기둥 → 자동차 지붕), 새 기능 문구, 심사 안내의 빌드 번호와 아이콘 설명뿐이다. 이름·부제·검색어·홍보 문구는 그대로다.
+- 스크린샷은 새 아이콘과 화면으로 다시 찍은 iPhone 1320×2868·iPad 2064×2752 각 5장으로 교체했다(비공개 저장소 `store-media/judi-1-0-5`, 브랜치 `release/carcar-parked-car-20261227`의 `352cc49`). 제출 전 재조회에서 10장 모두 전달 완료와 원본 일치를 확인했다. [준비](https://github.com/kang88xx/60base-mobile-build/actions/runs/52070538465) · [재조회](https://github.com/kang88xx/60base-mobile-build/actions/runs/52070691514)
+- Apple에 공개 기록이 여러 개 남아 있어 조회·준비·제출 모두 `live_version=1.0.4`를 지정했다. 요약 파일은 비공개 `~/.local/share/carcar-release/appstore-update-1.0.5/`.
+- 실기기에서 빌드 22를 확인하지 않은 채 제출했다. 승인되면 자동으로 공개되므로 문제를 발견하면 App Store Connect에서 심사 제출을 철회한다. 반려되면 이 도구가 아니라 App Store Connect에서 대응한다.
+
 ## 2026-12-27 · iOS 1.0.5 (22) TestFlight 내부 배포
 
 주차한 차 아이콘(층수는 차 지붕에 표시), 표지판 인식 보강, 실패 화면과 큰 글자 배치 수정이 들어간 빌드다. iPhone에서는 기울어진 사진의 줄 높이를 바로잡고, 번호판이나 출구 안내만 읽힌 사진을 색을 뒤집어 한 번 더 읽는다(`docs/reviews/2026-12-24-ios-ocr-handoff.md`). 버전은 1.0.5 그대로, 빌드 번호는 22다. 제품 소스는 `ed5fc69`, 비공개 배포 소스는 `ecbbbaf`(브랜치 `release/carcar-parked-car-20261227`)이다. 로컬 Flutter 테스트 905개 통과·27개 선택 검사 건너뜀, 분석 문제 0개, iPhone 18 Pro(iOS 27.2) 시뮬레이터의 `scripts/ios_qa.sh` 통과를 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/52066148568)
 
 Apple 빌드 ID는 `a6c98b20-a332-4727-8d81-b52cfc5545f6`이다. 처리 `VALID`, 만료 전, '차자리 내부 테스트' 그룹에 빌드만 연결했다(테스터·그룹 설정 변경 없음). 첫 연결 시도는 Apple 처리 중이라 거절됐고 5분 뒤 다시 시도해 성공했다. [그룹 연결](https://github.com/kang88xx/60base-mobile-build/actions/runs/52067335226) 영수증은 `~/.local/share/carcar-release/parked-car-20261227-receipts/`.
 
-App Store 심사 제출은 하지 않았다. 새 화면으로 다시 찍은 스크린샷 10장은 맥의 `build/store-media-20261227/public/`에 있고(업로드 전), 등록 원고 초안은 `docs/app-store/update-1.0.5.json`이다(검토 전). 실제 주차장 사진으로의 인식 확인과 실기기의 위젯·Live Activity 색, 아이콘 전환은 미확인이다.
+이 시점에는 App Store 심사 제출 전이었다(같은 날 제출, 위 절). 실제 주차장 사진으로의 인식 확인과 실기기의 위젯·Live Activity 색, 아이콘 전환은 미확인이다.
 
 ## 2026-12-23 · iOS 1.0.5 (21) TestFlight 내부 배포
 
