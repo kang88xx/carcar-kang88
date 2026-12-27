@@ -1,5 +1,13 @@
 # App Store 등록 작업 인계 · 2026-11-08
 
+## 2026-12-27 · iOS 1.0.5 (22) TestFlight 내부 배포
+
+주차한 차 아이콘(층수는 차 지붕에 표시), 표지판 인식 보강, 실패 화면과 큰 글자 배치 수정이 들어간 빌드다. iPhone에서는 기울어진 사진의 줄 높이를 바로잡고, 번호판이나 출구 안내만 읽힌 사진을 색을 뒤집어 한 번 더 읽는다(`docs/reviews/2026-12-24-ios-ocr-handoff.md`). 버전은 1.0.5 그대로, 빌드 번호는 22다. 제품 소스는 `ed5fc69`, 비공개 배포 소스는 `ecbbbaf`(브랜치 `release/carcar-parked-car-20261227`)이다. 로컬 Flutter 테스트 905개 통과·27개 선택 검사 건너뜀, 분석 문제 0개, iPhone 18 Pro(iOS 27.2) 시뮬레이터의 `scripts/ios_qa.sh` 통과를 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/52066148568)
+
+Apple 빌드 ID는 `a6c98b20-a332-4727-8d81-b52cfc5545f6`이다. 처리 `VALID`, 만료 전, '차자리 내부 테스트' 그룹에 빌드만 연결했다(테스터·그룹 설정 변경 없음). 첫 연결 시도는 Apple 처리 중이라 거절됐고 5분 뒤 다시 시도해 성공했다. [그룹 연결](https://github.com/kang88xx/60base-mobile-build/actions/runs/52067335226) 영수증은 `~/.local/share/carcar-release/parked-car-20261227-receipts/`.
+
+App Store 심사 제출은 하지 않았다. 새 화면으로 다시 찍은 스크린샷 10장은 맥의 `build/store-media-20261227/public/`에 있고(업로드 전), 등록 원고 초안은 `docs/app-store/update-1.0.5.json`이다(검토 전). 실제 주차장 사진으로의 인식 확인과 실기기의 위젯·Live Activity 색, 아이콘 전환은 미확인이다.
+
 ## 2026-12-23 · iOS 1.0.5 (21) TestFlight 내부 배포
 
 주차 기둥 팔레트 개편과 실사용 결함 수정 빌드다(세부는 `DESIGN.md`의 2026-12-23 절과 `docs/DECISIONS.md`). 버전은 1.0.5 그대로, 빌드 번호만 21로 올렸다. 제품 소스는 `51b557e`, 비공개 배포 소스는 `3935fba`(브랜치 `release/carcar-redesign-20261223`)이다. 로컬 Flutter 테스트 427개 통과·22개 선택 검사 건너뜀, 분석 문제 0개, iOS 시뮬레이터 빌드 성공을 확인했다. [서명 및 업로드](https://github.com/kang88xx/60base-mobile-build/actions/runs/51197032450)
